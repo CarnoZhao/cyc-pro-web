@@ -99,6 +99,11 @@ async function callOpenAI(messages: ChatMessage[]): Promise<string> {
     }
   }
 
+  // 阿里云 DashScope 兼容模式：如果 URL 以 /v1 结尾，自动补全 /chat/completions
+  if (useProxy && requestUrl.endsWith('/v1')) {
+    requestUrl = requestUrl + '/chat/completions';
+  }
+
   const response = await fetch(requestUrl, {
     method: 'POST',
     headers: {

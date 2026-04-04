@@ -264,45 +264,50 @@ export default function ActivityList() {
 
   return (
     <>
-    <div className="w-full text-left bg-gray-50 dark:bg-[#16171d] min-h-screen pb-24">
-      <div className="p-4">
+    {/* 全屏容器 - 无边距，占满屏幕 */}
+    <div className="w-full text-left bg-gray-50 dark:bg-[#16171d] h-screen flex flex-col overflow-hidden">
+      {/* 内容区域 */}
+      <div className="flex-1 flex flex-col overflow-hidden">
         {isLoading && activities.length === 0 ? (
-          <div className="text-center py-10 text-gray-500">正在加载数据...</div>
+          <div className="flex items-center justify-center h-full text-gray-500">正在加载数据...</div>
         ) : activities.length === 0 ? (
-          <div className="text-center py-10 text-gray-500">暂无活动记录，请在首页进行同步</div>
+          <div className="flex items-center justify-center h-full text-gray-500">暂无活动记录，请在首页进行同步</div>
         ) : (
           <>
-          {/* 多选操作栏（选中 2 个以上时显示） */}
-          {selectedIds.size >= 2 && (
-            <div className="mb-3">
-              <button
-                onClick={handleCompare}
-                disabled={compareLoading}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 font-medium text-sm hover:bg-purple-100 dark:hover:bg-purple-900/40 transition-colors disabled:opacity-50"
-              >
-                <Sparkles size={16} />
-                {compareLoading ? '准备数据中...' : `AI 对比 ${selectedIds.size} 个活动`}
-              </button>
-            </div>
-          )}
+          {/* 顶部操作区 */}
+          <div className="flex-shrink-0 px-4 pt-4 pb-2">
+            {/* 多选操作栏（选中 2 个以上时显示） */}
+            {selectedIds.size >= 2 && (
+              <div className="mb-3">
+                <button
+                  onClick={handleCompare}
+                  disabled={compareLoading}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 font-medium text-sm hover:bg-purple-100 dark:hover:bg-purple-900/40 transition-colors disabled:opacity-50"
+                >
+                  <Sparkles size={16} />
+                  {compareLoading ? '准备数据中...' : `AI 对比 ${selectedIds.size} 个活动`}
+                </button>
+              </div>
+            )}
 
-          {/* 多选提示 */}
-          {selectedIds.size === 1 && (
-            <div className="mb-2 text-xs text-gray-400 dark:text-gray-500 text-center">
-              再选 1 个活动即可进行 AI 对比
-            </div>
-          )}
+            {/* 多选提示 */}
+            {selectedIds.size === 1 && (
+              <div className="text-xs text-gray-400 dark:text-gray-500 text-center">
+                再选 1 个活动即可进行 AI 对比
+              </div>
+            )}
+          </div>
 
-          {/* 表格容器 - 固定表头 + 可滚动内容 */}
-          <div className="bg-white dark:bg-[#1f2028] rounded-xl shadow-sm border border-gray-100 dark:border-[#2e303a] overflow-hidden flex flex-col">
+          {/* 表格容器 - 固定表头 + 可滚动内容，占满剩余空间 */}
+          <div className="flex-1 mx-4 mb-4 bg-white dark:bg-[#1f2028] rounded-xl shadow-sm border border-gray-100 dark:border-[#2e303a] overflow-hidden flex flex-col">
             {/* 表头滚动区 */}
             <div
               ref={headerScrollRef}
-              className="overflow-x-auto flex-shrink-0 scrollbar-hide"
+              className="overflow-x-auto overflow-y-hidden flex-shrink-0 scrollbar-hide"
               onScroll={handleHeaderScroll}
             >
               <div className="min-w-max">
-                <table className="w-full text-sm">
+                <table className="w-full text-sm border-collapse">
                   <colgroup>
                     <col style={{ width: COLUMN_WIDTHS.checkbox }} />
                     <col style={{ width: COLUMN_WIDTHS.date }} />
@@ -317,33 +322,32 @@ export default function ActivityList() {
                     <col style={{ width: COLUMN_WIDTHS.climb }} />
                   </colgroup>
                   <thead>
-                    <tr className="border-b border-gray-100 dark:border-[#2e303a] text-gray-500 dark:text-gray-400 text-xs bg-white dark:bg-[#1f2028]">
+                    <tr className="text-gray-500 dark:text-gray-400 text-xs bg-white dark:bg-[#1f2028]">
                       <th className="py-3 px-2"></th>
-                      <th className="text-left py-3 px-2 font-medium">日期</th>
-                      <th className="text-left py-3 px-2 font-medium">名称</th>
-                      <th className="text-left py-3 px-2 font-medium">关联训练</th>
-                      <th className="text-right py-3 px-2 font-medium">距离</th>
-                      <th className="text-right py-3 px-2 font-medium">时间</th>
-                      <th className="text-right py-3 px-2 font-medium">功率</th>
-                      <th className="text-right py-3 px-2 font-medium">NP</th>
-                      <th className="text-right py-3 px-2 font-medium">心率</th>
-                      <th className="text-right py-3 px-2 font-medium">TSS</th>
-                      <th className="text-right py-3 px-3 font-medium">爬升</th>
+                      <th className="text-left py-3 px-2 font-medium sticky top-0">日期</th>
+                      <th className="text-left py-3 px-2 font-medium sticky top-0">名称</th>
+                      <th className="text-left py-3 px-2 font-medium sticky top-0">关联训练</th>
+                      <th className="text-right py-3 px-2 font-medium sticky top-0">距离</th>
+                      <th className="text-right py-3 px-2 font-medium sticky top-0">时间</th>
+                      <th className="text-right py-3 px-2 font-medium sticky top-0">功率</th>
+                      <th className="text-right py-3 px-2 font-medium sticky top-0">NP</th>
+                      <th className="text-right py-3 px-2 font-medium sticky top-0">心率</th>
+                      <th className="text-right py-3 px-2 font-medium sticky top-0">TSS</th>
+                      <th className="text-right py-3 px-3 font-medium sticky top-0">爬升</th>
                     </tr>
                   </thead>
                 </table>
               </div>
             </div>
 
-            {/* 表体滚动区 */}
+            {/* 表体滚动区 - 隐藏横向滚动条 */}
             <div
               ref={bodyScrollRef}
-              className="overflow-x-auto overflow-y-auto flex-1 scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-gray-600"
+              className="overflow-x-auto overflow-y-auto flex-1 scrollbar-hide-v relative"
               onScroll={handleBodyScroll}
-              style={{ maxHeight: 'calc(100vh - 220px)' }}
             >
               <div className="min-w-max">
-                <table className="w-full text-sm">
+                <table className="w-full text-sm border-collapse">
                   <colgroup>
                     <col style={{ width: COLUMN_WIDTHS.checkbox }} />
                     <col style={{ width: COLUMN_WIDTHS.date }} />
@@ -412,15 +416,15 @@ export default function ActivityList() {
                     })}
                   </tbody>
                 </table>
+
+                {/* 加载更多提示 */}
+                {hasMore && (
+                  <div ref={sentinelRef} className="py-3 text-center text-xs text-gray-400">
+                    正在加载更多...
+                  </div>
+                )}
               </div>
             </div>
-
-            {/* 加载更多提示 */}
-            {hasMore && (
-              <div ref={sentinelRef} className="p-3 border-t border-gray-100 dark:border-[#2e303a] text-center text-xs text-gray-400">
-                正在加载更多...
-              </div>
-            )}
           </div>
           </>
         )}

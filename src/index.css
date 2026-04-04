@@ -107,3 +107,12 @@ body {
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
+
+/* 只隐藏横向滚动条，保留垂直滚动条 */
+.scrollbar-hide-v {
+  -ms-overflow-style-x: none;
+  scrollbar-width-x: none;
+}
+.scrollbar-hide-v::-webkit-scrollbar-horizontal {
+  display: none;
+}

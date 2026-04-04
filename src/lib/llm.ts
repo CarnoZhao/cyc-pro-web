@@ -86,7 +86,20 @@ export async function sendMessage(
 async function callOpenAI(messages: ChatMessage[]): Promise<string> {
   const config = loadLlmConfig();
 
-  const response = await fetch(config.url, {
+  // 检测是否需要通过代理（阿里云 DashScope 等存在 CORS 问题的 API）
+  const useProxy = config.url.includes('dashscope') || config.url.includes('alicloud') || config.url.includes('aliyun');
+
+  let requestUrl = config.url;
+  if (useProxy) {
+    // 根据域名选择对应的代理路径
+    if (config.url.includes('coding.dashscope')) {
+      requestUrl = config.url.replace(/^https?:\/\/[^/]+/, '/llm-coding');
+    } else {
+      requestUrl = config.url.replace(/^https?:\/\/[^/]+/, '/llm');
+    }
+  }
+
+  const response = await fetch(requestUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

@@ -19,18 +19,6 @@ export default defineConfig({
       '/db': {
         target: 'http://localhost:3001',
         changeOrigin: true,
-      },
-      // LLM API 代理 - 解决 CORS 问题（阿里云 DashScope 等）
-      '/llm': {
-        target: 'https://dashscope.aliyuncs.com',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/llm/, ''),
-      },
-      // 通义灵码 API 代理
-      '/llm-coding': {
-        target: 'https://coding.dashscope.aliyuncs.com',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/llm-coding/, ''),
       }
     }
   }

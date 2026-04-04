@@ -1,3 +1,4 @@
+import OpenAI from 'openai';
 import { loadLlmConfig } from './llmConfig';
 
 // ============================================================
@@ -86,45 +87,19 @@ export async function sendMessage(
 async function callOpenAI(messages: ChatMessage[]): Promise<string> {
   const config = loadLlmConfig();
 
-  // 检测是否需要通过代理（阿里云 DashScope 等存在 CORS 问题的 API）
-  const useProxy = config.url.includes('dashscope') || config.url.includes('alicloud') || config.url.includes('aliyun');
-
-  let requestUrl = config.url;
-  if (useProxy) {
-    // 根据域名选择对应的代理路径
-    if (config.url.includes('coding.dashscope')) {
-      requestUrl = config.url.replace(/^https?:\/\/[^/]+/, '/llm-coding');
-    } else {
-      requestUrl = config.url.replace(/^https?:\/\/[^/]+/, '/llm');
-    }
-  }
-
-  // 阿里云 DashScope 兼容模式：如果 URL 以 /v1 结尾，自动补全 /chat/completions
-  if (useProxy && requestUrl.endsWith('/v1')) {
-    requestUrl = requestUrl + '/chat/completions';
-  }
-
-  const response = await fetch(requestUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${config.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: config.model || 'gpt-4o',
-      messages,
-      temperature: 0.7,
-      max_tokens: 2048,
-    }),
+  const client = new OpenAI({
+    baseURL: config.url,
+    apiKey: config.apiKey,
   });
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`LLM API 请求失败 (${response.status}): ${errorText}`);
-  }
+  const completion = await client.chat.completions.create({
+    messages,
+    model: config.model || 'gpt-4o',
+    temperature: 0.7,
+    max_tokens: 2048,
+  });
 
-  const data = await response.json();
-  return data.choices?.[0]?.message?.content ?? '（无回复）';
+  return completion.choices?.[0]?.message?.content ?? '（无回复）';
 }
 
 /**

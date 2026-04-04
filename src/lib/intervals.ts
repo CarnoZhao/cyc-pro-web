@@ -261,3 +261,69 @@ export async function fetchActivityDetailBrowser(activityId: string): Promise<Ac
     return null;
   }
 }
+
+/**
+ * 批量创建/更新 workout 到 intervals.icu
+ * @param upsert - true 表示按 external_id 覆盖，false 表示新增
+ */
+export async function bulkUpsertWorkouts(
+  athleteId: string,
+  apiKey: string,
+  workouts: Array<{
+    name: string;
+    description: string;
+    type: string;
+    category: string;
+    start_date_local: string;
+    external_id: string;
+  }>,
+  upsert: boolean = true
+): Promise<void> {
+  const url = `${BASE_URL}/athlete/${athleteId}/events/bulk?upsert=${upsert}&upsertOnUid=false&updatePlanApplied=false`;
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      ...getBasicAuthHeaders(apiKey),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(workouts),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`批量更新 workout 失败：${response.status} ${errText}`);
+  }
+}
+
+/**
+ * 批量删除 workout
+ */
+export async function bulkDeleteWorkouts(
+  athleteId: string,
+  apiKey: string,
+  externalIds: string[]
+): Promise<void> {
+  const url = `${BASE_URL}/athlete/${athleteId}/events/bulk-delete`;
+
+  const response = await fetch(url, {
+    method: 'PUT',
+    headers: {
+      ...getBasicAuthHeaders(apiKey),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(externalIds.map(id => ({ external_id: id }))),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`批量删除 workout 失败：${response.status} ${errText}`);
+  }
+}
+
+/**
+ * 生成随机 external_id 用于人工创建的 workout
+ */
+export function generateExternalId(): string {
+  return `cycpro_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}

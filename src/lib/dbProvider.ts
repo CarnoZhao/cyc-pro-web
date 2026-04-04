@@ -25,6 +25,7 @@ export interface DbProvider {
   upsertSingleActivity(record: ActivityDBRecord): Promise<void>;
   upsertWorkouts(records: PlannedWorkout[]): Promise<void>;
   getWorkouts(oldest: string, newest: string): Promise<PlannedWorkout[]>;
+  deleteWorkouts(ids: string[]): Promise<void>;
   upsertWellness(records: WellnessDBRecord[]): Promise<void>;
   getWellness(oldest: string, newest: string): Promise<WellnessDBRecord[]>;
   saveAiReport(report: AiReport): Promise<void>;
@@ -108,6 +109,10 @@ class HttpProvider implements DbProvider {
 
   async getWorkouts(oldest: string, newest: string): Promise<PlannedWorkout[]> {
     return this.get('/db/workouts', { oldest, newest });
+  }
+
+  async deleteWorkouts(ids: string[]): Promise<void> {
+    await this.post('/db/workouts/delete', { ids });
   }
 
   // Wellness

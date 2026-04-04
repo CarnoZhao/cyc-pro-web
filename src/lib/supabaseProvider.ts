@@ -69,6 +69,11 @@ export class SupabaseProvider implements DbProvider {
     return (data ?? []) as PlannedWorkout[];
   }
 
+  async deleteWorkouts(ids: string[]): Promise<void> {
+    const { error } = await supabase.from('workouts').delete().in('id', ids);
+    if (error) throw error;
+  }
+
   // Wellness
   async upsertWellness(records: WellnessDBRecord[]): Promise<void> {
     const { error } = await supabase.from('wellness').upsert(records, { onConflict: 'id' });

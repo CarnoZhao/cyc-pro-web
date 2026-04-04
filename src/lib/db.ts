@@ -147,6 +147,21 @@ export async function syncWorkoutsToDB(workouts: PlannedWorkout[]): Promise<bool
 }
 
 /**
+ * 删除训练计划（用于检测 intervals.icu 上已被删除的 workout）
+ */
+export async function deleteWorkoutsFromDB(ids: string[]): Promise<boolean> {
+  if (!ids || ids.length === 0) return true;
+
+  try {
+    await getDbProvider().deleteWorkouts(ids);
+    return true;
+  } catch (e) {
+    console.error('删除训练计划失败:', e);
+    return false;
+  }
+}
+
+/**
  * Workout 内存缓存
  */
 interface WorkoutCacheEntry {

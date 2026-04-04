@@ -4,6 +4,7 @@ import {
   syncWorkoutsToDB,
   syncWellnessToDB,
   syncSingleActivityToDB,
+  deleteWorkoutsFromDB,
   getLastSyncTime,
   updateLastSyncTime,
   needsIncrementalSync,
@@ -135,13 +136,27 @@ export async function runIncrementalSync(
     console.warn('增量同步活动失败:', error);
   }
 
-  // 2. 覆盖同步 Workout（最近更新日 ~ 未来 7 天）
+  // 2. 覆盖同步 Workout（最近更新日 ~ 未来 7 天）+ 检测删除
   onProgress?.({ phase: '训练计划', detail: `同步 ${incrementalStartStr} ~ ${futureStr}...` });
   try {
     const workouts = await fetchPlannedWorkouts(athleteId, apiKey, incrementalStartStr, futureStr);
     if (workouts.length > 0) {
       await syncWorkoutsToDB(workouts);
       onProgress?.({ phase: '训练计划', detail: `已同步 ${workouts.length} 条训练计划` });
+    }
+
+    // 检测被删除的 workout：获取本地 DB 中该日期范围的所有 workout
+    // 对比 remote IDs，删除本地有但 remote 没有的记录（仅针对有 external_id 的 workout）
+    const { getWorkoutsFromDB } = await import('./db');
+    const localWorkouts = await getWorkoutsFromDB(incrementalStartStr, futureStr);
+    const remoteIds = new Set(workouts.map(w => w.id));
+    const toDelete = localWorkouts
+      .filter(w => w.external_id && !remoteIds.has(w.id))
+      .map(w => w.id);
+
+    if (toDelete.length > 0) {
+      await deleteWorkoutsFromDB(toDelete);
+      onProgress?.({ phase: '训练计划', detail: `检测到 ${toDelete.length} 条训练计划已被删除` });
     }
   } catch (error) {
     console.warn('增量同步训练计划失败:', error);
@@ -236,6 +251,34 @@ export async function runFullSync(
     console.warn('全量同步训练计划失败:', error);
     onProgress?.({ phase: '训练计划', detail: `同步失败: ${error}` });
   }
+  // 2. 全量同步 Workout（oldest ~ 未来 7 天）
+  onProgress?.({ phase: '训练计划', detail: `同步 ${oldest} ~ ${futureStr}...` });
+  try {
+    const workouts = await fetchPlannedWorkouts(athleteId, apiKey, oldest, futureStr);
+    if (workouts.length > 0) {
+      await syncWorkoutsToDB(workouts);
+      workoutCount = workouts.length;
+      onProgress?.({ phase: '训练计划', detail: `已同步 ${workoutCount} 条训练计划` });
+    }
+
+    // 检测被删除的 workout：获取本地 DB 中该日期范围的所有 workout
+    // 对比 remote IDs，删除本地有但 remote 没有的记录（仅针对有 external_id 的 workout）
+    const { getWorkoutsFromDB } = await import('./db');
+    const localWorkouts = await getWorkoutsFromDB(oldest, futureStr);
+    const remoteIds = new Set(workouts.map((w: any) => w.id));
+    const toDelete = localWorkouts
+      .filter(w => w.external_id && !remoteIds.has(w.id))
+      .map(w => w.id);
+
+    if (toDelete.length > 0) {
+      await deleteWorkoutsFromDB(toDelete);
+      onProgress?.({ phase: '训练计划', detail: `检测到 ${toDelete.length} 条训练计划已被删除` });
+    }
+  } catch (error) {
+    console.warn('全量同步训练计划失败:', error);
+    onProgress?.({ phase: '训练计划', detail: `同步失败：${error}` });
+  }
+
 
   // 3. 全量同步 Wellness（oldest ~ 当天）
   onProgress?.({ phase: 'Wellness', detail: `同步 ${oldest} ~ ${todayStr}...` });

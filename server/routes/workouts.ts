@@ -57,4 +57,20 @@ router.get('/all', (req, res) => {
   }
 });
 
+// Delete workouts by ids
+router.post('/delete', (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids must be a non-empty array' });
+    }
+    const placeholders = ids.map(() => '?').join(',');
+    const stmt = db.prepare(`DELETE FROM workouts WHERE id IN (${placeholders})`);
+    stmt.run(...ids);
+    res.json({ success: true, deleted: ids.length });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 export default router;

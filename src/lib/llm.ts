@@ -90,6 +90,7 @@ async function callOpenAI(messages: ChatMessage[]): Promise<string> {
   const client = new OpenAI({
     baseURL: config.url,
     apiKey: config.apiKey,
+    dangerouslyAllowBrowser: true
   });
 
   const completion = await client.chat.completions.create({

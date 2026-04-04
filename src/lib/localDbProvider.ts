@@ -109,6 +109,12 @@ export class LocalDbProvider implements DbProvider {
       .sort((a, b) => a.start_date_local.localeCompare(b.start_date_local));
   }
 
+  async deleteWorkouts(ids: string[]): Promise<void> {
+    for (const id of ids) {
+      await idbDelete('workouts', id);
+    }
+  }
+
   // Wellness
   async upsertWellness(records: WellnessDBRecord[]): Promise<void> {
     await idbPutBatch('wellness', records);

@@ -103,6 +103,8 @@ export interface PlannedWorkout {
   moving_time: number | null;
   description: string | null;
   paired_activity_id?: string;
+  external_id?: string; // 用于同步到 intervals.icu，人工创建的 workout 有此项
+  workout_type?: 'intensity' | 'recovery' | 'endurance' | 'LSD'; // 训练类型
 }
 
 /**

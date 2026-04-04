@@ -1,0 +1,109 @@
+@import "tailwindcss";
+
+:root {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  min-height: 100svh;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  width: 100%;
+  max-width: 1126px;
+  margin: 0 auto;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 适配 iOS 底部安全区域 */
+@supports (padding-bottom: env(safe-area-inset-bottom)) {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* AI Markdown 渲染样式 */
+.ai-markdown h1,
+.ai-markdown h2,
+.ai-markdown h3 {
+  font-weight: 700;
+  margin-top: 0.75em;
+  margin-bottom: 0.25em;
+  line-height: 1.4;
+}
+.ai-markdown h1 { font-size: 1.1em; }
+.ai-markdown h2 { font-size: 1em; }
+.ai-markdown h3 { font-size: 0.95em; }
+.ai-markdown p {
+  margin: 0.35em 0;
+}
+.ai-markdown ul,
+.ai-markdown ol {
+  margin: 0.25em 0;
+  padding-left: 1.25em;
+}
+.ai-markdown li {
+  margin: 0.15em 0;
+}
+.ai-markdown strong {
+  font-weight: 700;
+}
+.ai-markdown em {
+  font-style: italic;
+}
+.ai-markdown hr {
+  margin: 0.5em 0;
+  border-color: #e5e7eb;
+}
+@media (prefers-color-scheme: dark) {
+  .ai-markdown hr {
+    border-color: #374151;
+  }
+}
+.ai-markdown code {
+  font-size: 0.85em;
+  padding: 0.1em 0.3em;
+  border-radius: 0.25em;
+  background-color: #f3f4f6;
+}
+@media (prefers-color-scheme: dark) {
+  .ai-markdown code {
+    background-color: #374151;
+  }
+}
+.ai-markdown pre {
+  margin: 0.5em 0;
+  padding: 0.5em;
+  border-radius: 0.375em;
+  overflow-x: auto;
+  background-color: #f3f4f6;
+}
+@media (prefers-color-scheme: dark) {
+  .ai-markdown pre {
+    background-color: #1f2937;
+  }
+}
+.ai-markdown *:first-child {
+  margin-top: 0;
+}
+.ai-markdown *:last-child {
+  margin-bottom: 0;
+}
+
+/* 隐藏滚动条但保持滚动功能 */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}

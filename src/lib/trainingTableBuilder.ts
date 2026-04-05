@@ -188,18 +188,32 @@ export function buildFourWeekTrainingTable(
 ): string {
   const today = todayUTC8();
   const thisMonday = getMondayOfWeek(today);
+  const nextMonday = shiftWeek(thisMonday, 1); // W+1 前瞻周
 
-  // 固定展示4周：从本周开始
-  const totalWeeks = 4;
+  // 检查前瞻周(W+1)是否已有workout安排
+  const nextSunday = getSundayOfWeek(nextMonday);
+  const prospectiveWeekWorkouts = workouts.filter(w => {
+    const d = w.start_date_local.split('T')[0];
+    return d >= nextMonday && d <= nextSunday;
+  });
+  const hasProspectiveWorkouts = prospectiveWeekWorkouts.length > 0;
+
+  // 决定传入哪四周
+  // 有workout: W-2, W-1, W, W+1（包含前瞻周）
+  // 无workout: W-3, W-2, W-1, W（不包含前瞻周）
+  const startOffset = hasProspectiveWorkouts ? -2 : -3;
+  const endOffset = hasProspectiveWorkouts ? 1 : 0;
+
   const weeks: WeekRange[] = [];
-
-  for (let offset = 0; offset < totalWeeks; offset++) {
+  for (let offset = startOffset; offset <= endOffset; offset++) {
     const monday = shiftWeek(thisMonday, offset);
     const sunday = getSundayOfWeek(monday);
     let label: string;
     if (offset === 0) label = '本周';
-    else if (offset === 1) label = '下周';
-    else label = offset + '周后';
+    else if (offset === 1) label = '下周（前瞻周）';
+    else if (offset === -1) label = '上周';
+    else if (offset === -2) label = '2周前';
+    else label = Math.abs(offset) + '周前';
     weeks.push({ monday, sunday, label });
   }
 
@@ -218,10 +232,9 @@ export function buildFourWeekTrainingTable(
   }
 
   const sections: string[] = [];
-  let prospectiveWeekAdded = false;
 
-  for (let weekIdx = 0; weekIdx < weeks.length; weekIdx++) {
-    const week = weeks[weekIdx];
+  for (const week of weeks) {
+    const isProspectiveWeek = week.label.includes('前瞻周');
 
     // 该周的workouts
     const weekWorkouts = workouts.filter(w => {
@@ -262,32 +275,21 @@ export function buildFourWeekTrainingTable(
     const phaseTag = weekPhases?.get(week.monday);
     const phaseLabel = phaseTag ? ` [${PHASE_LABEL_MAP[phaseTag] ?? phaseTag}]` : '';
 
-    // 判断这是否是最后一周
-    const isLastWeek = weekIdx === weeks.length - 1;
-
-    if (isLastWeek) {
-      // 检查最后一周是否有未配对的活动
-      const hasUnpairedActivities = weekUnpairedActivities.length > 0;
-
-      if (!hasUnpairedActivities && weekWorkouts.length > 0) {
-        // 最后一周只有workout没有独立活动，这周就是前瞻周
+    if (isProspectiveWeek) {
+      // 前瞻周
+      if (hasProspectiveWorkouts) {
+        // 已有workout安排，评价是否合适
         sections.push(`### 前瞻周 (周一~周日: ${week.monday} ~ ${week.sunday})${phaseLabel}\n` +
-          dayLines.join('\n') + '\n  (请在下方建议中补充该周的训练安排)');
-        prospectiveWeekAdded = true;
-      } else if (!hasUnpairedActivities && weekWorkouts.length === 0) {
-        // 最后一周既没有workout也没有活动，这周就是前瞻周
-        sections.push(`### 前瞻周 (周一~周日: ${week.monday} ~ ${week.sunday})${phaseLabel}\n  (请在下方建议中给出该周的训练安排建议)`);
-        prospectiveWeekAdded = true;
+          (dayLines.length === 0
+            ? '  (无训练安排)'
+            : dayLines.join('\n')) +
+          '\n  (请评价该周的workout安排是否合适，如有需要请调整或补充)');
       } else {
-        // 最后一周有独立活动，正常显示
-        if (dayLines.length === 0) {
-          sections.push(`### ${week.label} (周一~周日: ${week.monday} ~ ${week.sunday})${phaseLabel}\n  (无训练/活动)`);
-        } else {
-          sections.push(`### ${week.label} (周一~周日: ${week.monday} ~ ${week.sunday})${phaseLabel}\n` + dayLines.join('\n'));
-        }
+        // 不应该到这里，因为前瞻周无workout时不传入前瞻周
+        sections.push(`### 前瞻周 (周一~周日: ${week.monday} ~ ${week.sunday})${phaseLabel}\n  (请在下方建议中给出该周的训练安排建议)`);
       }
     } else {
-      // 非最后一周，正常显示
+      // 非前瞻周，正常显示
       if (dayLines.length === 0) {
         sections.push(`### ${week.label} (周一~周日: ${week.monday} ~ ${week.sunday})${phaseLabel}\n  (无训练/活动)`);
       } else {
@@ -296,10 +298,8 @@ export function buildFourWeekTrainingTable(
     }
   }
 
-  // 如果最后一周不是前瞻周，添加下一周作为前瞻周
-  if (!prospectiveWeekAdded) {
-    const lastWeek = weeks[weeks.length - 1];
-    const nextMonday = shiftWeek(lastWeek.monday, 1);
+  // 如果前瞻周没有workout安排，追加前瞻周作为建议目标
+  if (!hasProspectiveWorkouts) {
     const nextSunday = getSundayOfWeek(nextMonday);
     const nextPhaseTag = weekPhases?.get(nextMonday);
     const nextPhaseLabel = nextPhaseTag ? ` [${PHASE_LABEL_MAP[nextPhaseTag] ?? nextPhaseTag}]` : '';

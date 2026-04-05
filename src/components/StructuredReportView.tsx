@@ -7,6 +7,7 @@ import type {
   AnalysisMeta,
 } from '../types/structuredReport';
 import { Calendar } from 'lucide-react';
+import { getProspectiveWeekRange, mapDayCodeToDate } from '../lib/aiReportParser';
 
 const STATUS_COLORS: Record<string, string> = {
   good: 'text-green-600 dark:text-green-400',
@@ -136,6 +137,35 @@ function MetricsCard({ items }: { items: MetricItem[] }) {
 
 /** 数据表格 */
 function DataTable({ data }: { data: { columns: string[]; rows: (string | number)[][] } }) {
+  // 获取前瞻周范围用于日期映射
+  const prospectiveWeek = getProspectiveWeekRange();
+
+  // 检测日期列索引（通常是第一列或列名包含"日期"）
+  const dateColumnIndex = data.columns.findIndex(col =>
+    String(col).includes('日期') || String(col).toLowerCase().includes('date')
+  );
+
+  // 格式化日期显示：将D1-D7映射为 "MM/DD (周x)"
+  const formatCell = (cell: string | number, colIndex: number): string | number => {
+    if (typeof cell !== 'string') return cell;
+
+    // 如果是日期列且值为D1-D7格式
+    if (colIndex === dateColumnIndex || colIndex === 0) {
+      const dayCodeMatch = cell.match(/^D(\d)$/i);
+      if (dayCodeMatch) {
+        const actualDate = mapDayCodeToDate(cell, prospectiveWeek.monday);
+        // 解析日期
+        const [y, m, d] = actualDate.split('-').map(Number);
+        const date = new Date(y, m - 1, d);
+        const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+        const weekday = weekdays[date.getDay()];
+        return `${m}/${d} (${weekday})`;
+      }
+    }
+
+    return cell;
+  };
+
   return (
     <div className="my-2 overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
       <table className="w-full text-xs">
@@ -156,7 +186,7 @@ function DataTable({ data }: { data: { columns: string[]; rows: (string | number
             <tr key={rowIndex} className="hover:bg-gray-50 dark:hover:bg-gray-800/30 transition-colors">
               {row.map((cell, cellIndex) => (
                 <td key={cellIndex} className="px-3 py-1.5 text-gray-600 dark:text-gray-300 whitespace-nowrap">
-                  {cell}
+                  {formatCell(cell, cellIndex)}
                 </td>
               ))}
             </tr>

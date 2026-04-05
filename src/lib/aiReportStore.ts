@@ -491,45 +491,16 @@ async function rebuildPlanAdvicePrompt(_bindingKey: string): Promise<{ prompt: s
 
   const trainingTable = buildFourWeekTrainingTable(workouts, activities, weekPhases);
 
-  // 计算历史训练规律（近 4 周）
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const weekStats: string[] = [];
-  for (let i = 4; i >= 1; i--) {
-    const weekStart = new Date(today);
-    weekStart.setDate(weekStart.getDate() - i * 7 - (weekStart.getDay() === 0 ? 6 : weekStart.getDay() - 1));
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekEnd.getDate() + 6);
-    const weekStartStr = weekStart.toISOString().split('T')[0];
-    const weekEndStr = weekEnd.toISOString().split('T')[0];
-
-    const weekActs = activities.filter(a => {
-      const d = a.start_date_local.split('T')[0];
-      return d >= weekStartStr && d <= weekEndStr;
-    });
-
-    const totalTss = weekActs.reduce((sum, a) => sum + (a.icu_training_load || 0), 0);
-    const intensityCount = weekActs.filter(a => a.icu_intensity && a.icu_intensity >= 0.85).length;
-    const longRideCount = weekActs.filter(a => a.moving_time && a.moving_time >= 7200).length;
-    const trainDays = new Set(weekActs.map(a => a.start_date_local.split('T')[0])).size;
-
-    weekStats.push(
-      `${i}周前：${trainDays}天训练 | 总TSS ${Math.round(totalTss)} | 强度课 ${intensityCount}次 | 长骑 ${longRideCount}次`
-    );
-  }
-
-  const historySection = `## 历史训练规律（近4周回顾）\n${weekStats.join('\n')}\n`;
-
   const taskPrompt = [
     trainingTable,
     '',
-    historySection,
-    '',
-    '请根据以上背景信息、四周训练表和历史训练规律，完成以下分析：',
+    '请根据以上背景信息和四周训练表，完成以下分析：',
     '1. 评估过去已完成/未完成的训练执行情况，分析训练负荷趋势和恢复情况。',
     '2. 评估当前已安排但尚未完成的训练是否合适，是否需要根据近期状态进行调整。',
     '3. 如果四周训练表中最后一周的训练安排不完整（如只安排了部分天数），请补充该周剩余天数的训练建议。',
     '4. 为"前瞻周"给出完整的一周训练安排建议（周一到周日），包括训练类型、时长、强度目标，并说明安排理由。',
+    '',
+    '注意：前瞻周计划空白属于正常状态，表示需要你根据历史训练规律和当前体能状态给出完整安排建议，不应列为"数据局限"。',
   ].join('\n');
 
   return {

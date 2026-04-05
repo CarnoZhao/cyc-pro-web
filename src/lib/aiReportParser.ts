@@ -16,6 +16,107 @@ export interface WorkoutSuggestion {
 }
 
 /**
+ * 尝试解析 JSON 格式的结构化报告
+ */
+function parseStructuredJsonReport(report: string): any[] | null {
+  try {
+    const json = JSON.parse(report);
+    if (json && json.sections && Array.isArray(json.sections)) {
+      return json.sections;
+    }
+  } catch {
+    // 不是 JSON 格式
+  }
+  return null;
+}
+
+/**
+ * 从结构化 JSON 的 table section 中提取训练建议
+ */
+function extractFromJsonTable(section: { heading?: string; data?: { columns?: string[]; rows?: any[][] } }): WorkoutSuggestion[] {
+  if (!section.data?.rows) return [];
+
+  const suggestions: WorkoutSuggestion[] = [];
+  const currentYear = new Date().getFullYear();
+
+  for (const row of section.data.rows) {
+    if (!row || row.length < 2) continue;
+
+    const [dateCell, typeCell, powerCell, repeatsCell, durationCell, totalDurationCell, notesCell] = row;
+
+    // 解析日期
+    let date = '';
+    const dateStr = String(dateCell);
+
+    // 格式：4/6 (一) 或 4/6 或 04/06
+    const dateMatch = dateStr.match(/(\d{1,2})\/(\d{1,2})/);
+    if (dateMatch) {
+      const month = parseInt(dateMatch[1], 10);
+      const day = parseInt(dateMatch[2], 10);
+      date = `${currentYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    } else {
+      continue;
+    }
+
+    // 解析类型
+    const typeStr = String(typeCell).toLowerCase();
+    let type: 'intensity' | 'recovery' | 'LSD' | null = null;
+
+    if (typeStr.includes('强度') || typeStr.includes('间歇') || typeStr.includes('interval')) {
+      type = 'intensity';
+    } else if (typeStr.includes('恢复') || typeStr.includes('recovery') || typeStr.includes('休息')) {
+      type = 'recovery';
+    } else if (typeStr.includes('lsd') || typeStr.includes('耐力') || typeStr.includes('endurance')) {
+      type = 'LSD';
+    }
+
+    if (!type) continue;
+
+    // 跳过休息日
+    if (typeStr.includes('休息')) continue;
+
+    const suggestion: WorkoutSuggestion = { date, type };
+
+    // 强度课参数
+    if (type === 'intensity') {
+      if (powerCell && powerCell !== '-') {
+        const powerMatch = String(powerCell).match(/(\d+)/);
+        if (powerMatch) suggestion.intervalPower = parseInt(powerMatch[1], 10);
+      }
+      if (repeatsCell && repeatsCell !== '-') {
+        const repeatsMatch = String(repeatsCell).match(/(\d+)/);
+        if (repeatsMatch) suggestion.numRepeats = parseInt(repeatsMatch[1], 10);
+      }
+      if (durationCell && durationCell !== '-') {
+        const durMatch = String(durationCell).match(/(\d+)/);
+        if (durMatch) suggestion.intervalDuration = parseInt(durMatch[1], 10) * 60;
+      }
+    }
+
+    // 总时长
+    if (totalDurationCell && totalDurationCell !== '-') {
+      const durStr = String(totalDurationCell);
+      const minMatch = durStr.match(/(\d+)\s*min/i);
+      const hourMatch = durStr.match(/(\d+)\s*h/i);
+      if (hourMatch) {
+        suggestion.moving_time = parseInt(hourMatch[1], 10) * 3600;
+      } else if (minMatch) {
+        suggestion.moving_time = parseInt(minMatch[1], 10) * 60;
+      }
+    }
+
+    // 备注
+    if (notesCell && notesCell !== '-') {
+      suggestion.notes = String(notesCell);
+    }
+
+    suggestions.push(suggestion);
+  }
+
+  return suggestions;
+}
+
+/**
  * 解析训练类型
  */
 function parseWorkoutType(str: string): 'intensity' | 'recovery' | 'LSD' | null {
@@ -169,12 +270,28 @@ function parseTableRowCells(
 
 /**
  * 从文本中解析训练建议
- * 支持 Markdown 表格格式和列表格式
+ * 支持 JSON 结构化格式、Markdown 表格格式和列表格式
  */
 export function parseWorkoutSuggestionsFromReport(report: string): WorkoutSuggestion[] {
   const suggestions: WorkoutSuggestion[] = [];
   const currentYear = new Date().getFullYear();
 
+  // 首先尝试解析 JSON 结构化格式
+  const jsonSections = parseStructuredJsonReport(report);
+  if (jsonSections) {
+    for (const section of jsonSections) {
+      if (section.type === 'table' && section.heading?.includes('前瞻周')) {
+        const extracted = extractFromJsonTable(section);
+        suggestions.push(...extracted);
+      }
+    }
+    // 如果从 JSON 中提取到了建议，直接返回
+    if (suggestions.length > 0) {
+      return suggestions;
+    }
+  }
+
+  // Markdown 格式解析
   const lines = report.split('\n');
   let inTable = false;
   let tableHeaderSkipped = false;

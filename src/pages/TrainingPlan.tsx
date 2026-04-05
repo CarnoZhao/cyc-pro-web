@@ -6,7 +6,7 @@ import { aiReportStore, generateReportId } from '../lib/aiReportStore';
 import { buildFourWeekTrainingTable } from '../lib/trainingTableBuilder';
 import { ensureWeekPhases, setWeekPhase, PHASE_LABELS, PHASE_COLORS, type WeekPhase } from '../lib/weekPhaseService';
 import { syncWorkoutsToDB } from '../lib/db';
-import { bulkUpsertWorkouts, generateExternalId } from '../lib/intervals';
+import { bulkUpsertWorkouts, bulkDeleteWorkouts, generateExternalId } from '../lib/intervals';
 import { loadApiConfig } from '../lib/config';
 import type { PlannedWorkout, ActivityDBRecord } from '../types/intervals';
 import ActivityDetailModal from '../components/ActivityDetailModal';
@@ -245,8 +245,14 @@ export default function TrainingPlan() {
 
     // 异步同步到 intervals.icu
     const config = loadApiConfig();
-    if (config.athleteId && config.apiKey) {
+    if (config.athleteId && config.apiKey && updatedWorkout.external_id) {
       try {
+        // 先删除原日期的workout（用旧的external_id）
+        await bulkDeleteWorkouts(config.athleteId, config.apiKey, [draggingWorkout.external_id!]);
+
+        // 等待删除完成后再创建新workout（用同样的external_id）
+        await new Promise(resolve => setTimeout(resolve, 200));
+
         const dateStr = targetDate.includes('T') ? targetDate : targetDate + 'T00:00:00';
         await bulkUpsertWorkouts(config.athleteId, config.apiKey, [{
           name: updatedWorkout.name,
@@ -255,7 +261,7 @@ export default function TrainingPlan() {
           category: 'WORKOUT',
           start_date_local: dateStr,
           external_id: updatedWorkout.external_id!,
-        }]);
+        }], false); // false = 不使用upsert，直接创建
       } catch (error) {
         console.warn('同步到 intervals.icu 失败:', error);
       }

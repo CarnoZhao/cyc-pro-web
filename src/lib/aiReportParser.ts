@@ -1,6 +1,5 @@
 import type { PlannedWorkout } from '../types/intervals';
-import { buildWorkoutByType, type IntensityWorkoutConfig, type LSDWorkoutConfig } from './workoutBuilder';
-import { getActivitiesFromDB } from './db';
+import { buildWorkoutByType, buildZ2RecoveryWorkout, type IntensityWorkoutConfig, type LSDWorkoutConfig } from './workoutBuilder';
 
 /**
  * 从 AI Report 解析出的训练建议
@@ -423,27 +422,26 @@ export async function suggestionToPlannedWorkout(
 ): Promise<PlannedWorkout | null> {
   const { date, type, intervalPower, numRepeats, intervalDuration, moving_time, notes } = suggestion;
 
+  const actualFtp = ftp || 280;
+
   // 构建训练
   let result;
 
   if (type === 'intensity') {
     const config: IntensityWorkoutConfig = {
-      intervalPower: intervalPower || Math.round((ftp || 280) * 1.1),
+      intervalPower: intervalPower || Math.round(actualFtp * 1.1),
       numRepeats: numRepeats || 5,
       intervalDuration: intervalDuration || 240, // 默认 4min
-      ftp,
+      ftp: actualFtp,
     };
     result = buildWorkoutByType('intensity', { intensityConfig: config });
   } else if (type === 'recovery') {
-    // 搜索最近的恢复课活动作为模板
-    const activities = await getActivitiesFromDB(50);
-    const recoveryActivity = activities.find(a =>
-      a.name?.toLowerCase().includes('recovery') ||
-      a.name?.includes('恢复') ||
-      a.name?.includes('Z2')
-    );
-
-    result = buildWorkoutByType('recovery', { recoverySource: recoveryActivity });
+    // 使用新的Z2恢复课模板（根据总时长计算组数）
+    // 10min热身 + N×(5+5min) + 10min冷身 = 20 + 10N min
+    // 如果有总时长要求，计算组数
+    const totalMin = moving_time ? Math.floor(moving_time / 60) : 60;
+    const recoveryRepeats = Math.max(1, Math.min(8, Math.round((totalMin - 20) / 10)));
+    result = buildZ2RecoveryWorkout(actualFtp, recoveryRepeats);
   } else if (type === 'LSD') {
     const config: LSDWorkoutConfig = {
       duration: moving_time || 10800, // 默认 3h

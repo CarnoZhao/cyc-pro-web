@@ -23,6 +23,14 @@ export interface LSDWorkoutConfig {
 }
 
 /**
+ * Z2 恢复课配置
+ */
+export interface RecoveryWorkoutConfig {
+  ftp: number;                 // FTP，用于计算功率比例
+  numRepeats?: number;         // 组数，默认 4（总时长约 50min）
+}
+
+/**
  * 训练课生成结果
  */
 export interface WorkoutBuildResult {
@@ -30,7 +38,23 @@ export interface WorkoutBuildResult {
   description: string;
   moving_time: number;         // 总时长 (秒)
   estimated_tss?: number;      // 预估 TSS
+  numRepeats?: number;         // 实际组数（智能生成时返回）
+  intervalDuration?: number;   // 每组间歇时长（智能生成时返回）
 }
+
+/**
+ * 智能强度课配置（目标功率 + TSS范围 → 自动计算参数）
+ */
+export interface SmartIntensityConfig {
+  targetPower: number;         // 目标间歇功率 (W)
+  targetTssMin: number;        // 目标 TSS 下限
+  targetTssMax?: number;       // 目标 TSS 上限（可选）
+  ftp: number;                 // FTP
+  totalDuration?: number;      // 总时长 (秒)，默认 3600 (1h)
+}
+
+/**
+ * 格式化时长为 intervals.icu 格式
 
 /**
  * 格式化时长为 intervals.icu 格式
@@ -131,6 +155,170 @@ export function buildIntensityWorkout(config: IntensityWorkoutConfig): WorkoutBu
     description: lines.join('\n'),
     moving_time: totalDuration,
     estimated_tss: estimatedTSS,
+    numRepeats,
+    intervalDuration,
+  };
+}
+
+/**
+ * 智能强度课生成
+ *
+ * 给定目标功率和TSS范围，自动计算组数和每组时长，使总时长接近1小时。
+ *
+ * 设计思路：
+ * 1. 从目标功率推算 IF = targetPower / FTP
+ * 2. 从 TSS 目标反推需要的间歇占比
+ * 3. 固定主课时长 = 50min（热身5min + 冷身5min = 10min）
+ * 4. 计算间歇总时长 = 主课时长 × 间歇占比
+ * 5. 根据每组时长计算组数
+ *
+ * TSS 计算公式：
+ * TSS = IF² × 时长(h) × 100
+ * 对于强度课，实际IF = (间歇功率×间歇时长 + 恢复功率×恢复时长) / 总功率×总时长
+ *
+ * @param config 智能强度课配置
+ * @returns WorkoutBuildResult 包含计算出的参数
+ */
+export function buildSmartIntensityWorkout(config: SmartIntensityConfig): WorkoutBuildResult {
+  const {
+    targetPower,
+    targetTssMin,
+    targetTssMax = targetTssMin + 10, // 默认上限比下限高10
+    ftp,
+    totalDuration = 3600, // 默认1h
+  } = config;
+
+  // 固定参数
+  const warmupDuration = 300;    // 5min
+  const cooldownDuration = 300;  // 5min
+  const recoveryDuration = 180;  // 3min
+  const recoveryPower = Math.round(ftp * 0.55);
+
+  // 主课可用时长 = 总时长 - 热身 - 冷身
+  const mainDuration = totalDuration - warmupDuration - cooldownDuration;
+
+  // 从TSS目标计算需要的IF
+  // TSS = IF² × hours × 100，假设hours=1
+  // IF = sqrt(TSS/100)
+  const targetIF = Math.sqrt((targetTssMin + targetTssMax) / 2 / 100);
+
+  // 计算间歇占比
+  // IF = (intervalPower × intervalRatio + recoveryPower × (1-intervalRatio)) / FTP
+  // intervalRatio = (IF × FTP - recoveryPower) / (intervalPower - recoveryPower)
+  const intervalRatio = Math.max(0.3, Math.min(0.8,
+    (targetIF * ftp - recoveryPower) / (targetPower - recoveryPower)
+  ));
+
+  // 计算间歇总时长 = 主课时长 × 间歇占比
+  const intervalTotalDuration = Math.round(mainDuration * intervalRatio);
+
+  // 计算组数和每组时长
+  // 每组时长 = 间歇时长 + 恢复时长
+  // 组数 = 主课时长 / (间歇时长 + 恢复时长)
+  // 但我们要先确定间歇时长，使间歇总时长满足
+
+  // 尝试不同的每组间歇时长（1-10min），找到合适的组合
+  let bestNumRepeats = 5;
+  let bestIntervalDuration = 240; // 4min
+  let bestError = Infinity;
+
+  for (let tryIntervalDuration = 60; tryIntervalDuration <= 600; tryIntervalDuration += 60) {
+    // 每组总时长 = 间歇 + 恢复
+    const cycleDuration = tryIntervalDuration + recoveryDuration;
+    // 计算组数（使总时长接近50min）
+    const numRepeats = Math.round(mainDuration / cycleDuration);
+
+    if (numRepeats < 3 || numRepeats > 12) continue;
+
+    // 计算实际间歇总时长
+    const actualIntervalTotal = numRepeats * tryIntervalDuration;
+    const error = Math.abs(actualIntervalTotal - intervalTotalDuration);
+
+    if (error < bestError) {
+      bestError = error;
+      bestNumRepeats = numRepeats;
+      bestIntervalDuration = tryIntervalDuration;
+    }
+  }
+
+  // 构建workout
+  const workoutConfig: IntensityWorkoutConfig = {
+    intervalPower: targetPower,
+    numRepeats: bestNumRepeats,
+    intervalDuration: bestIntervalDuration,
+    recoveryPower,
+    recoveryDuration,
+    warmupDuration,
+    cooldownDuration,
+    ftp,
+  };
+
+  return buildIntensityWorkout(workoutConfig);
+}
+
+/**
+ * 构建 Z2 恢复课（热身+间歇+冷身格式）
+ * 基于模板功率同比例调整
+ *
+ * 基准模板 (FTP=260):
+ * - 热身: 10min ramp 125w-175w (48%-67% FTP)
+ * - 主课: N组 × (5min 165w + 5min 175w) (63%-67% FTP)
+ * - 冷身: 10min ramp 175w-125w
+ *
+ * @param ftp 当前 FTP
+ * @param numRepeats 组数（决定总时长）
+ * @returns WorkoutBuildResult
+ */
+export function buildZ2RecoveryWorkout(ftp: number = 260, numRepeats: number = 4): WorkoutBuildResult {
+  // 计算同比例功率值（基准FTP=260）
+  const ratio = ftp / 260;
+
+  // 热身/冷身功率范围
+  const warmupLow = Math.round(125 * ratio);   // ~48% FTP
+  const warmupHigh = Math.round(175 * ratio);  // ~67% FTP
+
+  // 主课间歇功率（微递增）
+  const intervalLow = Math.round(165 * ratio); // ~63% FTP
+  const intervalHigh = Math.round(175 * ratio); // ~67% FTP
+
+  // 固定时长
+  const warmupDuration = 600;   // 10min
+  const intervalDuration = 300; // 5min
+  const recoveryDuration = 300; // 5min
+  const cooldownDuration = 600; // 10min
+
+  // 构建描述
+  const lines: string[] = [];
+
+  // 热身
+  lines.push(`-${formatDuration(warmupDuration)} ramp ${warmupLow}-${warmupHigh}w`);
+  lines.push('');
+
+  // 主课
+  lines.push(`${numRepeats}x`);
+  lines.push(`-${formatDuration(intervalDuration)} ${intervalLow}w`);
+  lines.push(`-${formatDuration(recoveryDuration)} ${intervalHigh}w`);
+  lines.push('');
+
+  // 冷身
+  lines.push(`-${formatDuration(cooldownDuration)} ramp ${warmupHigh}-${warmupLow}w`);
+
+  // 计算总时长
+  const mainDuration = numRepeats * (intervalDuration + recoveryDuration);
+  const totalDuration = warmupDuration + mainDuration + cooldownDuration;
+
+  // 估算 TSS（Z2 IF 约 0.55-0.65）
+  const estimatedTSS = estimateTSS(0.6, totalDuration);
+
+  // 生成名称
+  const totalMin = Math.floor(totalDuration / 60);
+  const name = `Z2恢复骑 ${totalMin}min`;
+
+  return {
+    name,
+    description: lines.join('\n'),
+    moving_time: totalDuration,
+    estimated_tss: estimatedTSS,
   };
 }
 
@@ -217,6 +405,7 @@ export function buildWorkoutByType(
   options: {
     intensityConfig?: IntensityWorkoutConfig;
     recoverySource?: ActivityDBRecord;
+    recoveryConfig?: RecoveryWorkoutConfig;
     lsdConfig?: LSDWorkoutConfig;
   }
 ): WorkoutBuildResult | null {
@@ -228,16 +417,19 @@ export function buildWorkoutByType(
       return null;
 
     case 'recovery':
+      // 优先使用新的Z2恢复课配置
+      if (options.recoveryConfig) {
+        return buildZ2RecoveryWorkout(
+          options.recoveryConfig.ftp,
+          options.recoveryConfig.numRepeats ?? 4
+        );
+      }
+      // 旧模式：从活动模板复制
       if (options.recoverySource) {
         return copyRecoveryWorkoutTemplate(options.recoverySource);
       }
-      // 没有模板时使用默认恢复课
-      return {
-        name: '恢复骑',
-        description: '-60m Z2\n\nZ2 恢复骑',
-        moving_time: 3600,
-        estimated_tss: 36,
-      };
+      // 默认Z2恢复课
+      return buildZ2RecoveryWorkout(280, 4);
 
     case 'LSD':
       return buildLSDWorkout(options.lsdConfig || { duration: 10800 });

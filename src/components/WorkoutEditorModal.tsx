@@ -4,11 +4,9 @@ import type { PlannedWorkout } from '../types/intervals';
 import {
   buildIntensityWorkout,
   buildLSDWorkout,
-  copyRecoveryWorkoutTemplate,
+  buildZ2RecoveryWorkout,
   type IntensityWorkoutConfig,
 } from '../lib/workoutBuilder';
-import { getActivitiesFromDB } from '../lib/db';
-import type { ActivityDBRecord } from '../types/intervals';
 
 interface WorkoutEditorModalProps {
   workout: PlannedWorkout | null;
@@ -47,29 +45,11 @@ export default function WorkoutEditorModal({
   // LSD 参数
   const [lsdDuration, setLsdDuration] = useState(3); // 小时
 
-  // 恢复课模板
-  const [recoveryActivities, setRecoveryActivities] = useState<ActivityDBRecord[]>([]);
-  const [selectedRecoveryId, setSelectedRecoveryId] = useState<string>('');
+  // Z2 恢复课参数（组数控制时长）
+  const [recoveryRepeats, setRecoveryRepeats] = useState(4);
 
   // 预览
   const [preview, setPreview] = useState<{ description: string; moving_time: number; estimatedTss: number } | null>(null);
-
-  // 加载恢复课模板列表
-  useEffect(() => {
-    if (isOpen) {
-      getActivitiesFromDB(50).then(acts => {
-        const recovery = acts.filter(a =>
-          a.name?.toLowerCase().includes('recovery') ||
-          a.name?.includes('恢复') ||
-          a.name?.includes('Z2')
-        );
-        setRecoveryActivities(recovery);
-        if (recovery.length > 0 && !selectedRecoveryId) {
-          setSelectedRecoveryId(recovery[0].id);
-        }
-      });
-    }
-  }, [isOpen]);
 
   // 初始化表单
   useEffect(() => {
@@ -81,7 +61,7 @@ export default function WorkoutEditorModal({
         const lowerName = (workout.name || '').toLowerCase();
         const lowerDesc = (workout.description || '').toLowerCase();
 
-        if (lowerName.includes('恢复') || lowerName.includes('recovery') || lowerDesc.includes('z2 恢复') || lowerDesc.includes('recovery')) {
+        if (lowerName.includes('恢复') || lowerName.includes('recovery') || lowerName.includes('z2') || lowerDesc.includes('z2')) {
           rawType = 'recovery';
         } else if (lowerName.includes('lsd') || lowerName.includes('长距离') || lowerName.includes('耐力') || lowerDesc.includes('lsd') || lowerDesc.includes('户外长距离')) {
           rawType = 'LSD';
@@ -123,6 +103,13 @@ export default function WorkoutEditorModal({
         const repeatsMatch = workout.description.match(/(\d+)x/);
         if (repeatsMatch) setNumRepeats(parseInt(repeatsMatch[1], 10));
       }
+
+      // 解析 Z2 恢复课组数
+      if (type === 'recovery' && workout.description) {
+        const repeatsMatch = workout.description.match(/(\d+)x/);
+        if (repeatsMatch) setRecoveryRepeats(parseInt(repeatsMatch[1], 10));
+      }
+
       // 解析 LSD 时长
       if (type === 'LSD' && workout.description) {
         const lsdMatch = workout.description.match(/-(\d+)h(\d+)min/i);
@@ -137,13 +124,13 @@ export default function WorkoutEditorModal({
       // 新建模式
       setWorkoutType('intensity');
       setName('');
-      // 如果是新建模式且有日期，使用传入的日期
       const initialDate = workout?.start_date_local?.split('T')[0] || new Date().toISOString().split('T')[0];
       setDate(initialDate);
       setIntervalPower(Math.round(ftp * 1.1 / 5) * 5);
       setNumRepeats(5);
       setIntervalDuration(4);
       setLsdDuration(3);
+      setRecoveryRepeats(4);
     }
   }, [workout, isOpen, ftp]);
 
@@ -163,6 +150,14 @@ export default function WorkoutEditorModal({
         estimatedTss: result.estimated_tss || 0,
       });
       setName(result.name);
+    } else if (workoutType === 'recovery') {
+      const result = buildZ2RecoveryWorkout(ftp, recoveryRepeats);
+      setPreview({
+        description: result.description,
+        moving_time: result.moving_time,
+        estimatedTss: result.estimated_tss || 0,
+      });
+      setName(result.name);
     } else if (workoutType === 'LSD') {
       const result = buildLSDWorkout({ duration: lsdDuration * 3600 });
       setPreview({
@@ -171,24 +166,12 @@ export default function WorkoutEditorModal({
         estimatedTss: result.estimated_tss || 0,
       });
       setName(result.name);
-    } else if (workoutType === 'recovery' && selectedRecoveryId) {
-      const source = recoveryActivities.find(a => a.id === selectedRecoveryId);
-      if (source) {
-        const result = copyRecoveryWorkoutTemplate(source);
-        setPreview({
-          description: result.description,
-          moving_time: result.moving_time,
-          estimatedTss: result.estimated_tss || 0,
-        });
-        setName(result.name);
-      }
     }
-  }, [workoutType, intervalPower, numRepeats, intervalDuration, lsdDuration, selectedRecoveryId, recoveryActivities, ftp]);
+  }, [workoutType, intervalPower, numRepeats, intervalDuration, recoveryRepeats, lsdDuration, ftp]);
 
   const handleSave = () => {
     if (!preview || !date) return;
 
-    // 如果是新建模式，生成新的 id
     const isNew = !workout || workout.id.startsWith('new_');
     const workoutId = isNew ? `workout_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` : workout.id;
 
@@ -332,6 +315,30 @@ export default function WorkoutEditorModal({
             </div>
           )}
 
+          {/* Z2 恢复课参数 */}
+          {workoutType === 'recovery' && (
+            <div className="mb-4 p-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg">
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                组数：{recoveryRepeats} 组（约 {20 + recoveryRepeats * 10}min）
+              </label>
+              <input
+                type="range"
+                min={1}
+                max={8}
+                value={recoveryRepeats}
+                onChange={(e) => setRecoveryRepeats(parseInt(e.target.value, 10))}
+                className="w-full accent-purple-500"
+              />
+              <div className="flex justify-between text-xs text-gray-500 mt-1">
+                <span>1组 (~30min)</span>
+                <span>8组 (~100min)</span>
+              </div>
+              <p className="text-xs text-gray-400 mt-2">
+                功率自动按 FTP {ftp}W 比例调整（Z2区间）
+              </p>
+            </div>
+          )}
+
           {/* LSD 参数 */}
           {workoutType === 'LSD' && (
             <div className="mb-4 p-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg">
@@ -351,30 +358,6 @@ export default function WorkoutEditorModal({
                 <span>2h</span>
                 <span>5h</span>
               </div>
-            </div>
-          )}
-
-          {/* 恢复课选择 */}
-          {workoutType === 'recovery' && (
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                选择模板活动
-              </label>
-              {recoveryActivities.length > 0 ? (
-                <select
-                  value={selectedRecoveryId}
-                  onChange={(e) => setSelectedRecoveryId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#2a2b35] text-gray-900 dark:text-white"
-                >
-                  {recoveryActivities.map(a => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.start_date_local?.split('T')[0]})
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <p className="text-sm text-gray-500">未找到恢复课模板，将使用默认模板</p>
-              )}
             </div>
           )}
 

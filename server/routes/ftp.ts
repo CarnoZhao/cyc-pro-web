@@ -24,6 +24,16 @@ router.post('/', (req, res) => {
   }
 });
 
+// Get all ftp
+router.get('/all', (req, res) => {
+  try {
+    const rows = db.prepare('SELECT * FROM ftp ORDER BY id DESC').all();
+    res.json(rows);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Get ftp by date range
 router.get('/', (req, res) => {
   try {
@@ -46,16 +56,6 @@ router.get('/:date', (req, res) => {
     const row = db.prepare('SELECT * FROM ftp WHERE id = ?').get(req.params.date);
     if (!row) return res.status(404).json({ error: 'Not found' });
     res.json(row);
-  } catch (e: any) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// Get all ftp
-router.get('/all', (req, res) => {
-  try {
-    const rows = db.prepare('SELECT * FROM ftp ORDER BY id DESC').all();
-    res.json(rows);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }

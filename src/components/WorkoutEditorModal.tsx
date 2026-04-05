@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { X, Trash2, Save, Flame, Wind, Bike } from 'lucide-react';
+import { X, Trash2, Save, Flame, Wind, Bike, Wand2 } from 'lucide-react';
 import type { PlannedWorkout } from '../types/intervals';
 import {
   buildIntensityWorkout,
   buildLSDWorkout,
   buildZ2RecoveryWorkout,
+  buildSmartIntensityWorkout,
   type IntensityWorkoutConfig,
 } from '../lib/workoutBuilder';
 
@@ -18,6 +19,7 @@ interface WorkoutEditorModalProps {
 }
 
 type WorkoutType = 'intensity' | 'recovery' | 'LSD';
+type IntensityMode = 'manual' | 'smart';
 
 const WORKOUT_TYPE_CONFIG: Record<WorkoutType, { label: string; icon: React.ReactNode; color: string }> = {
   intensity: { label: '强度课', icon: <Flame size={16} />, color: 'text-red-500' },
@@ -37,10 +39,18 @@ export default function WorkoutEditorModal({
   const [name, setName] = useState('');
   const [date, setDate] = useState('');
 
-  // 强度课参数
+  // 强度课模式
+  const [intensityMode, setIntensityMode] = useState<IntensityMode>('manual');
+
+  // 强度课参数 - 手动模式
   const [intervalPower, setIntervalPower] = useState(Math.round(ftp * 1.1 / 5) * 5);
   const [numRepeats, setNumRepeats] = useState(5);
   const [intervalDuration, setIntervalDuration] = useState(4); // 分钟
+
+  // 强度课参数 - 智能模式
+  const [smartPower, setSmartPower] = useState(Math.round(ftp * 1.1 / 5) * 5);
+  const [targetTssMin, setTargetTssMin] = useState(60);
+  const [targetTssMax, setTargetTssMax] = useState(80);
 
   // LSD 参数
   const [lsdDuration, setLsdDuration] = useState(3); // 小时
@@ -90,6 +100,7 @@ export default function WorkoutEditorModal({
           if (intervalMatch) {
             setIntervalDuration(parseInt(intervalMatch[1], 10));
             setIntervalPower(Math.round(parseInt(intervalMatch[2], 10) / 5) * 5);
+            setSmartPower(Math.round(parseInt(intervalMatch[2], 10) / 5) * 5);
           }
           // 匹配 "-90s 320w" 格式（秒）
           const secondsMatch = intervalLine.match(/-(\d+)s\s+(\d+)w/i);
@@ -97,11 +108,18 @@ export default function WorkoutEditorModal({
             const seconds = parseInt(secondsMatch[1], 10);
             setIntervalDuration(Math.ceil(seconds / 60));
             setIntervalPower(Math.round(parseInt(secondsMatch[2], 10) / 5) * 5);
+            setSmartPower(Math.round(parseInt(secondsMatch[2], 10) / 5) * 5);
           }
         }
         // 解析组数 Nx
         const repeatsMatch = workout.description.match(/(\d+)x/);
         if (repeatsMatch) setNumRepeats(parseInt(repeatsMatch[1], 10));
+
+        // 从已有TSS推断智能模式参数
+        if (workout.icu_training_load) {
+          setTargetTssMin(Math.max(40, workout.icu_training_load - 10));
+          setTargetTssMax(workout.icu_training_load + 10);
+        }
       }
 
       // 解析 Z2 恢复课组数
@@ -123,33 +141,53 @@ export default function WorkoutEditorModal({
     } else {
       // 新建模式
       setWorkoutType('intensity');
+      setIntensityMode('manual');
       setName('');
       const initialDate = workout?.start_date_local?.split('T')[0] || new Date().toISOString().split('T')[0];
       setDate(initialDate);
       setIntervalPower(Math.round(ftp * 1.1 / 5) * 5);
+      setSmartPower(Math.round(ftp * 1.1 / 5) * 5);
       setNumRepeats(5);
       setIntervalDuration(4);
       setLsdDuration(3);
       setRecoveryRepeats(4);
+      setTargetTssMin(60);
+      setTargetTssMax(80);
     }
   }, [workout, isOpen, ftp]);
 
   // 生成预览
   useEffect(() => {
     if (workoutType === 'intensity') {
-      const config: IntensityWorkoutConfig = {
-        intervalPower,
-        numRepeats,
-        intervalDuration: intervalDuration * 60,
-        ftp,
-      };
-      const result = buildIntensityWorkout(config);
-      setPreview({
-        description: result.description,
-        moving_time: result.moving_time,
-        estimatedTss: result.estimated_tss || 0,
-      });
-      setName(result.name);
+      if (intensityMode === 'manual') {
+        const config: IntensityWorkoutConfig = {
+          intervalPower,
+          numRepeats,
+          intervalDuration: intervalDuration * 60,
+          ftp,
+        };
+        const result = buildIntensityWorkout(config);
+        setPreview({
+          description: result.description,
+          moving_time: result.moving_time,
+          estimatedTss: result.estimated_tss || 0,
+        });
+        setName(result.name);
+      } else {
+        // 智能模式
+        const result = buildSmartIntensityWorkout({
+          targetPower: smartPower,
+          targetTssMin,
+          targetTssMax,
+          ftp,
+        });
+        setPreview({
+          description: result.description,
+          moving_time: result.moving_time,
+          estimatedTss: result.estimated_tss || 0,
+        });
+        setName(result.name);
+      }
     } else if (workoutType === 'recovery') {
       const result = buildZ2RecoveryWorkout(ftp, recoveryRepeats);
       setPreview({
@@ -167,7 +205,7 @@ export default function WorkoutEditorModal({
       });
       setName(result.name);
     }
-  }, [workoutType, intervalPower, numRepeats, intervalDuration, recoveryRepeats, lsdDuration, ftp]);
+  }, [workoutType, intensityMode, intervalPower, numRepeats, intervalDuration, smartPower, targetTssMin, targetTssMax, recoveryRepeats, lsdDuration, ftp]);
 
   const handleSave = () => {
     if (!preview || !date) return;
@@ -266,52 +304,131 @@ export default function WorkoutEditorModal({
           {/* 强度课参数 */}
           {workoutType === 'intensity' && (
             <div className="space-y-4 mb-4 p-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  目标功率：{intervalPower}W
-                </label>
-                <input
-                  type="range"
-                  min={Math.round(ftp * 0.9 / 5) * 5}
-                  max={Math.round(ftp * 1.5 / 5) * 5}
-                  step={5}
-                  value={intervalPower}
-                  onChange={(e) => setIntervalPower(parseInt(e.target.value, 10))}
-                  className="w-full accent-purple-500"
-                />
-                <div className="flex justify-between text-xs text-gray-500 mt-1">
-                  <span>{Math.round(ftp * 0.9 / 5) * 5}W</span>
-                  <span>{Math.round(ftp * 1.5 / 5) * 5}W</span>
-                </div>
+              {/* 模式切换 */}
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setIntensityMode('manual')}
+                  className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                    intensityMode === 'manual'
+                      ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300'
+                      : 'bg-gray-100 dark:bg-gray-700 text-gray-500'
+                  }`}
+                >
+                  手动模式
+                </button>
+                <button
+                  onClick={() => setIntensityMode('smart')}
+                  className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-colors flex items-center justify-center gap-1 ${
+                    intensityMode === 'smart'
+                      ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300'
+                      : 'bg-gray-100 dark:bg-gray-700 text-gray-500'
+                  }`}
+                >
+                  <Wand2 size={12} />
+                  智能模式
+                </button>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  组数：{numRepeats} 组
-                </label>
-                <input
-                  type="range"
-                  min={3}
-                  max={10}
-                  value={numRepeats}
-                  onChange={(e) => setNumRepeats(parseInt(e.target.value, 10))}
-                  className="w-full accent-purple-500"
-                />
-              </div>
+              {intensityMode === 'manual' ? (
+                <>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      目标功率：{intervalPower}W
+                    </label>
+                    <input
+                      type="range"
+                      min={Math.round(ftp * 0.9 / 5) * 5}
+                      max={Math.round(ftp * 1.5 / 5) * 5}
+                      step={5}
+                      value={intervalPower}
+                      onChange={(e) => setIntervalPower(parseInt(e.target.value, 10))}
+                      className="w-full accent-purple-500"
+                    />
+                    <div className="flex justify-between text-xs text-gray-500 mt-1">
+                      <span>{Math.round(ftp * 0.9 / 5) * 5}W</span>
+                      <span>{Math.round(ftp * 1.5 / 5) * 5}W</span>
+                    </div>
+                  </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  每组时长：{intervalDuration}min
-                </label>
-                <input
-                  type="range"
-                  min={1}
-                  max={30}
-                  value={intervalDuration}
-                  onChange={(e) => setIntervalDuration(parseInt(e.target.value, 10))}
-                  className="w-full accent-purple-500"
-                />
-              </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      组数：{numRepeats} 组
+                    </label>
+                    <input
+                      type="range"
+                      min={3}
+                      max={10}
+                      value={numRepeats}
+                      onChange={(e) => setNumRepeats(parseInt(e.target.value, 10))}
+                      className="w-full accent-purple-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      每组时长：{intervalDuration}min
+                    </label>
+                    <input
+                      type="range"
+                      min={1}
+                      max={30}
+                      value={intervalDuration}
+                      onChange={(e) => setIntervalDuration(parseInt(e.target.value, 10))}
+                      className="w-full accent-purple-500"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      目标功率：{smartPower}W
+                    </label>
+                    <input
+                      type="range"
+                      min={Math.round(ftp * 0.9 / 5) * 5}
+                      max={Math.round(ftp * 1.5 / 5) * 5}
+                      step={5}
+                      value={smartPower}
+                      onChange={(e) => setSmartPower(parseInt(e.target.value, 10))}
+                      className="w-full accent-purple-500"
+                    />
+                    <div className="flex justify-between text-xs text-gray-500 mt-1">
+                      <span>{Math.round(ftp * 0.9 / 5) * 5}W</span>
+                      <span>{Math.round(ftp * 1.5 / 5) * 5}W</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      目标 TSS：{targetTssMin} - {targetTssMax}
+                    </label>
+                    <div className="flex gap-2 items-center">
+                      <input
+                        type="range"
+                        min={30}
+                        max={100}
+                        step={5}
+                        value={targetTssMin}
+                        onChange={(e) => {
+                          const val = parseInt(e.target.value, 10);
+                          setTargetTssMin(val);
+                          if (targetTssMax < val + 10) setTargetTssMax(val + 10);
+                        }}
+                        className="flex-1 accent-purple-500"
+                      />
+                    </div>
+                    <div className="flex justify-between text-xs text-gray-500 mt-1">
+                      <span>30</span>
+                      <span>100</span>
+                    </div>
+                  </div>
+
+                  <div className="p-2 bg-purple-50 dark:bg-purple-900/20 rounded text-xs text-gray-600 dark:text-gray-400">
+                    <p>智能模式会自动计算组数和每组时长，使总时长约为 1 小时</p>
+                  </div>
+                </>
+              )}
             </div>
           )}
 

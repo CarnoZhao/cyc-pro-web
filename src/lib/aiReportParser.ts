@@ -1,5 +1,5 @@
 import type { PlannedWorkout } from '../types/intervals';
-import { buildWorkoutByType, buildZ2RecoveryWorkout, buildLSDWorkout, type IntensityWorkoutConfig } from './workoutBuilder';
+import { buildWorkoutByType, buildZ2RecoveryWorkout, buildLSDWorkout, buildSmartIntensityWorkout, type IntensityWorkoutConfig } from './workoutBuilder';
 
 /**
  * 从 AI Report 解析出的训练建议
@@ -10,6 +10,8 @@ export interface WorkoutSuggestion {
   intervalPower?: number;    // 强度课：间歇功率
   numRepeats?: number;       // 强度课：组数
   intervalDuration?: number; // 强度课：每组时长 (秒)
+  targetTssMin?: number;     // 智能模式：目标TSS下限
+  targetTssMax?: number;     // 智能模式：目标TSS上限
   moving_time?: number;      // 总时长 (秒)
   notes?: string;            // 备注
 }
@@ -38,17 +40,17 @@ function extractFromJsonTable(section: { heading?: string; data?: { columns?: st
   const suggestions: WorkoutSuggestion[] = [];
   const currentYear = new Date().getFullYear();
 
+  // 检测列顺序（支持新旧格式）
+  const columns = section.data.columns || [];
+  const hasTssColumn = columns.some(c => String(c).includes('TSS') || String(c).includes('tss'));
+
   for (const row of section.data.rows) {
     if (!row || row.length < 2) continue;
 
-    const [dateCell, typeCell, powerCell, repeatsCell, durationCell, totalDurationCell, notesCell] = row;
-
     // 解析日期
     let date = '';
-    const dateStr = String(dateCell);
-
-    // 格式：4/6 (一) 或 4/6 或 04/06
-    const dateMatch = dateStr.match(/(\d{1,2})\/(\d{1,2})/);
+    const dateCell = String(row[0]);
+    const dateMatch = dateCell.match(/(\d{1,2})\/(\d{1,2})/);
     if (dateMatch) {
       const month = parseInt(dateMatch[1], 10);
       const day = parseInt(dateMatch[2], 10);
@@ -58,7 +60,8 @@ function extractFromJsonTable(section: { heading?: string; data?: { columns?: st
     }
 
     // 解析类型
-    const typeStr = String(typeCell).toLowerCase();
+    const typeCell = String(row[1] || '');
+    const typeStr = typeCell.toLowerCase();
     let type: 'intensity' | 'recovery' | 'LSD' | null = null;
 
     if (typeStr.includes('强度') || typeStr.includes('间歇') || typeStr.includes('interval')) {
@@ -76,37 +79,116 @@ function extractFromJsonTable(section: { heading?: string; data?: { columns?: st
 
     const suggestion: WorkoutSuggestion = { date, type };
 
-    // 强度课参数
-    if (type === 'intensity') {
-      if (powerCell && powerCell !== '-') {
-        const powerMatch = String(powerCell).match(/(\d+)/);
-        if (powerMatch) suggestion.intervalPower = parseInt(powerMatch[1], 10);
-      }
-      if (repeatsCell && repeatsCell !== '-') {
-        const repeatsMatch = String(repeatsCell).match(/(\d+)/);
-        if (repeatsMatch) suggestion.numRepeats = parseInt(repeatsMatch[1], 10);
-      }
-      if (durationCell && durationCell !== '-') {
-        const durMatch = String(durationCell).match(/(\d+)/);
-        if (durMatch) suggestion.intervalDuration = parseInt(durMatch[1], 10) * 60;
-      }
-    }
+    // 根据列格式解析
+    if (hasTssColumn) {
+      // 新格式: ["日期", "训练类型", "间歇功率(W)", "目标TSS", "组数", "每组时长", "总时长", "备注"]
+      const powerCell = row[2];
+      const tssCell = row[3];
+      const repeatsCell = row[4];
+      const durationCell = row[5];
+      const totalDurationCell = row[6];
+      const notesCell = row[7];
 
-    // 总时长
-    if (totalDurationCell && totalDurationCell !== '-') {
-      const durStr = String(totalDurationCell);
-      const minMatch = durStr.match(/(\d+)\s*min/i);
-      const hourMatch = durStr.match(/(\d+)\s*h/i);
-      if (hourMatch) {
-        suggestion.moving_time = parseInt(hourMatch[1], 10) * 3600;
-      } else if (minMatch) {
-        suggestion.moving_time = parseInt(minMatch[1], 10) * 60;
+      // 强度课参数
+      if (type === 'intensity') {
+        if (powerCell && powerCell !== '-' && powerCell !== '自动') {
+          const powerMatch = String(powerCell).match(/(\d+)/);
+          if (powerMatch) suggestion.intervalPower = parseInt(powerMatch[1], 10);
+        }
+        // 解析目标TSS
+        if (tssCell && tssCell !== '-' && tssCell !== '自动') {
+          const tssStr = String(tssCell);
+          const tssRangeMatch = tssStr.match(/(\d+)\s*[-~]\s*(\d+)/);
+          if (tssRangeMatch) {
+            suggestion.targetTssMin = parseInt(tssRangeMatch[1], 10);
+            suggestion.targetTssMax = parseInt(tssRangeMatch[2], 10);
+          } else {
+            const tssMatch = tssStr.match(/(\d+)/);
+            if (tssMatch) {
+              const tss = parseInt(tssMatch[1], 10);
+              suggestion.targetTssMin = tss - 5;
+              suggestion.targetTssMax = tss + 5;
+            }
+          }
+        }
+        if (repeatsCell && repeatsCell !== '-' && repeatsCell !== '自动') {
+          const repeatsMatch = String(repeatsCell).match(/(\d+)/);
+          if (repeatsMatch) suggestion.numRepeats = parseInt(repeatsMatch[1], 10);
+        }
+        if (durationCell && durationCell !== '-' && durationCell !== '自动') {
+          const durMatch = String(durationCell).match(/(\d+)/);
+          if (durMatch) suggestion.intervalDuration = parseInt(durMatch[1], 10) * 60;
+        }
       }
-    }
 
-    // 备注
-    if (notesCell && notesCell !== '-') {
-      suggestion.notes = String(notesCell);
+      // 总时长
+      if (totalDurationCell && totalDurationCell !== '-') {
+        const durStr = String(totalDurationCell);
+        const minMatch = durStr.match(/(\d+)\s*min/i);
+        const hourMatch = durStr.match(/(\d+)\s*h/i);
+        if (hourMatch) {
+          suggestion.moving_time = parseInt(hourMatch[1], 10) * 3600;
+        } else if (minMatch) {
+          suggestion.moving_time = parseInt(minMatch[1], 10) * 60;
+        }
+      }
+
+      // 备注
+      if (notesCell && notesCell !== '-') {
+        suggestion.notes = String(notesCell);
+      }
+    } else {
+      // 旧格式: ["日期", "训练类型", "间歇功率(W)", "组数", "每组时长", "总时长", "备注"]
+      const powerCell = row[2];
+      const repeatsCell = row[3];
+      const durationCell = row[4];
+      const totalDurationCell = row[5];
+      const notesCell = row[6];
+
+      if (type === 'intensity') {
+        if (powerCell && powerCell !== '-') {
+          const powerMatch = String(powerCell).match(/(\d+)/);
+          if (powerMatch) suggestion.intervalPower = parseInt(powerMatch[1], 10);
+        }
+        if (repeatsCell && repeatsCell !== '-') {
+          const repeatsMatch = String(repeatsCell).match(/(\d+)/);
+          if (repeatsMatch) suggestion.numRepeats = parseInt(repeatsMatch[1], 10);
+        }
+        if (durationCell && durationCell !== '-') {
+          const durMatch = String(durationCell).match(/(\d+)/);
+          if (durMatch) suggestion.intervalDuration = parseInt(durMatch[1], 10) * 60;
+        }
+      }
+
+      if (totalDurationCell && totalDurationCell !== '-') {
+        const durStr = String(totalDurationCell);
+        const minMatch = durStr.match(/(\d+)\s*min/i);
+        const hourMatch = durStr.match(/(\d+)\s*h/i);
+        if (hourMatch) {
+          suggestion.moving_time = parseInt(hourMatch[1], 10) * 3600;
+        } else if (minMatch) {
+          suggestion.moving_time = parseInt(minMatch[1], 10) * 60;
+        }
+      }
+
+      if (notesCell && notesCell !== '-') {
+        const notesStr = String(notesCell);
+        suggestion.notes = notesStr;
+
+        // 从备注中提取目标TSS
+        const tssRangeMatch = notesStr.match(/(?:目标)?TSS\s*(\d+)\s*[-~]\s*(\d+)/i);
+        if (tssRangeMatch) {
+          suggestion.targetTssMin = parseInt(tssRangeMatch[1], 10);
+          suggestion.targetTssMax = parseInt(tssRangeMatch[2], 10);
+        } else {
+          const tssMatch = notesStr.match(/(?:目标)?TSS\s*(\d+)/i);
+          if (tssMatch) {
+            const tss = parseInt(tssMatch[1], 10);
+            suggestion.targetTssMin = tss - 5;
+            suggestion.targetTssMax = tss + 5;
+          }
+        }
+      }
     }
 
     suggestions.push(suggestion);
@@ -262,7 +344,23 @@ function parseTableRowCells(
   }
 
   if (moving_time) suggestion.moving_time = moving_time;
-  if (notes) suggestion.notes = notes;
+  if (notes) {
+    suggestion.notes = notes;
+
+    // 从备注中提取目标TSS
+    const tssRangeMatch = notes.match(/(?:目标)?TSS\s*(\d+)\s*[-~]\s*(\d+)/i);
+    if (tssRangeMatch) {
+      suggestion.targetTssMin = parseInt(tssRangeMatch[1], 10);
+      suggestion.targetTssMax = parseInt(tssRangeMatch[2], 10);
+    } else {
+      const tssMatch = notes.match(/(?:目标)?TSS\s*(\d+)/i);
+      if (tssMatch) {
+        const tss = parseInt(tssMatch[1], 10);
+        suggestion.targetTssMin = tss - 5;
+        suggestion.targetTssMax = tss + 5;
+      }
+    }
+  }
 
   return suggestion;
 }
@@ -420,7 +518,7 @@ export async function suggestionToPlannedWorkout(
   suggestion: WorkoutSuggestion,
   ftp?: number
 ): Promise<PlannedWorkout | null> {
-  const { date, type, intervalPower, numRepeats, intervalDuration, moving_time, notes } = suggestion;
+  const { date, type, intervalPower, numRepeats, intervalDuration, targetTssMin, targetTssMax, moving_time, notes } = suggestion;
 
   const actualFtp = ftp || 280;
 
@@ -428,13 +526,24 @@ export async function suggestionToPlannedWorkout(
   let result;
 
   if (type === 'intensity') {
-    const config: IntensityWorkoutConfig = {
-      intervalPower: intervalPower || Math.round(actualFtp * 1.1),
-      numRepeats: numRepeats || 5,
-      intervalDuration: intervalDuration || 240, // 默认 4min
-      ftp: actualFtp,
-    };
-    result = buildWorkoutByType('intensity', { intensityConfig: config });
+    // 如果有目标TSS范围，使用智能模式
+    if (targetTssMin && targetTssMax) {
+      result = buildSmartIntensityWorkout({
+        targetPower: intervalPower || Math.round(actualFtp * 1.1),
+        targetTssMin,
+        targetTssMax,
+        ftp: actualFtp,
+      });
+    } else {
+      // 手动模式
+      const config: IntensityWorkoutConfig = {
+        intervalPower: intervalPower || Math.round(actualFtp * 1.1),
+        numRepeats: numRepeats || 5,
+        intervalDuration: intervalDuration || 240, // 默认 4min
+        ftp: actualFtp,
+      };
+      result = buildWorkoutByType('intensity', { intensityConfig: config });
+    }
   } else if (type === 'recovery') {
     // 使用新的Z2恢复课模板（根据总时长计算组数）
     // 10min热身 + N×(5+5min) + 10min冷身 = 20 + 10N min

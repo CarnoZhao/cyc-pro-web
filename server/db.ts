@@ -73,7 +73,8 @@ db.exec(`
     icu_training_load REAL,
     moving_time REAL,
     description TEXT,
-    paired_activity_id TEXT
+    paired_activity_id TEXT,
+    external_id TEXT
   );
 
   CREATE TABLE IF NOT EXISTS wellness (
@@ -126,5 +127,15 @@ db.exec(`
     phase TEXT NOT NULL
   );
 `);
+
+// Migration: add external_id column to workouts if not exists
+try {
+  const columns = db.prepare('PRAGMA table_info(workouts)').all() as { name: string }[];
+  if (!columns.some(col => col.name === 'external_id')) {
+    db.exec('ALTER TABLE workouts ADD COLUMN external_id TEXT');
+  }
+} catch {
+  // Table doesn't exist yet, will be created with the column
+}
 
 export default db;

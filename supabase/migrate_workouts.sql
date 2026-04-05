@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS workouts (
   icu_training_load INTEGER,
   moving_time INTEGER,
   description TEXT,
+  external_id TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 

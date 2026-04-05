@@ -8,12 +8,13 @@ router.post('/', (req, res) => {
   try {
     const records = Array.isArray(req.body) ? req.body : [req.body];
     const stmt = db.prepare(`
-      INSERT INTO workouts (id, start_date_local, name, icu_training_load, moving_time, description, paired_activity_id)
-      VALUES (@id, @start_date_local, @name, @icu_training_load, @moving_time, @description, @paired_activity_id)
+      INSERT INTO workouts (id, start_date_local, name, icu_training_load, moving_time, description, paired_activity_id, external_id)
+      VALUES (@id, @start_date_local, @name, @icu_training_load, @moving_time, @description, @paired_activity_id, @external_id)
       ON CONFLICT(id) DO UPDATE SET
         start_date_local=excluded.start_date_local, name=excluded.name,
         icu_training_load=excluded.icu_training_load, moving_time=excluded.moving_time,
-        description=excluded.description, paired_activity_id=excluded.paired_activity_id
+        description=excluded.description, paired_activity_id=excluded.paired_activity_id,
+        external_id=excluded.external_id
     `);
 
     const insertMany = db.transaction((rows: any[]) => {
@@ -21,6 +22,7 @@ router.post('/', (req, res) => {
         stmt.run({
           ...row,
           paired_activity_id: row.paired_activity_id ?? null,
+          external_id: row.external_id ?? null,
         });
       }
     });

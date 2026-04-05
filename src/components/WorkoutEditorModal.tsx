@@ -159,7 +159,7 @@ export default function WorkoutEditorModal({
       });
       setName(result.name);
     } else if (workoutType === 'LSD') {
-      const result = buildLSDWorkout({ duration: lsdDuration * 3600 });
+      const result = buildLSDWorkout({ duration: lsdDuration * 3600, ftp });
       setPreview({
         description: result.description,
         moving_time: result.moving_time,

@@ -1,5 +1,5 @@
 import type { PlannedWorkout } from '../types/intervals';
-import { buildWorkoutByType, buildZ2RecoveryWorkout, type IntensityWorkoutConfig, type LSDWorkoutConfig } from './workoutBuilder';
+import { buildWorkoutByType, buildZ2RecoveryWorkout, buildLSDWorkout, type IntensityWorkoutConfig } from './workoutBuilder';
 
 /**
  * 从 AI Report 解析出的训练建议
@@ -443,10 +443,11 @@ export async function suggestionToPlannedWorkout(
     const recoveryRepeats = Math.max(1, Math.min(8, Math.round((totalMin - 20) / 10)));
     result = buildZ2RecoveryWorkout(actualFtp, recoveryRepeats);
   } else if (type === 'LSD') {
-    const config: LSDWorkoutConfig = {
+    // LSD 使用类似Z2模板的结构，根据时长计算组数
+    result = buildLSDWorkout({
       duration: moving_time || 10800, // 默认 3h
-    };
-    result = buildWorkoutByType('LSD', { lsdConfig: config });
+      ftp: actualFtp,
+    });
   }
 
   if (!result) return null;

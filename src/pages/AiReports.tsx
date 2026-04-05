@@ -11,7 +11,7 @@ import StructuredReportView from '../components/StructuredReportView';
 import DetailDrawer from '../components/DetailDrawer';
 import ApplyWorkoutSuggestions from '../components/ApplyWorkoutSuggestions';
 import { syncWorkoutsToDB } from '../lib/db';
-import { bulkUpsertWorkouts, generateExternalId } from '../lib/intervals';
+import { bulkUpsertWorkouts, fetchPlannedWorkouts, generateExternalId } from '../lib/intervals';
 import { loadApiConfig } from '../lib/config';
 import type { DailyContext, PlannedWorkout } from '../types/intervals';
 
@@ -228,6 +228,17 @@ export default function AiReports() {
             external_id: w.external_id!,
           };
         }));
+
+        // 重新获取 workouts 列表以获取准确的 TSS 和时长
+        const pastDate = new Date();
+        pastDate.setDate(pastDate.getDate() - 30);
+        const futureDate = new Date();
+        futureDate.setDate(futureDate.getDate() + 30);
+        const pastStr = pastDate.toISOString().split('T')[0];
+        const futureStr = futureDate.toISOString().split('T')[0];
+
+        const freshWorkouts = await fetchPlannedWorkouts(config.athleteId, config.apiKey, pastStr, futureStr);
+        await syncWorkoutsToDB(freshWorkouts);
       } catch (error) {
         console.warn('同步到 intervals.icu 失败:', error);
       }

@@ -6,7 +6,7 @@ import { aiReportStore, generateReportId } from '../lib/aiReportStore';
 import { buildFourWeekTrainingTable } from '../lib/trainingTableBuilder';
 import { ensureWeekPhases, setWeekPhase, PHASE_LABELS, PHASE_COLORS, type WeekPhase } from '../lib/weekPhaseService';
 import { syncWorkoutsToDB } from '../lib/db';
-import { bulkUpsertWorkouts, bulkDeleteWorkouts, generateExternalId } from '../lib/intervals';
+import { bulkUpsertWorkouts, bulkDeleteWorkouts, generateExternalId, fetchPlannedWorkouts } from '../lib/intervals';
 import { loadApiConfig } from '../lib/config';
 import type { PlannedWorkout, ActivityDBRecord } from '../types/intervals';
 import ActivityDetailModal from '../components/ActivityDetailModal';
@@ -174,6 +174,9 @@ export default function TrainingPlan() {
           start_date_local: dateStr,
           external_id: workoutWithExternalId.external_id!,
         }]);
+
+        // 重新获取 workouts 列表以获取准确的 TSS 和时长
+        await refetchWorkoutsFromIntervals();
       } catch (error) {
         console.warn('同步到 intervals.icu 失败:', error);
       }
@@ -198,6 +201,36 @@ export default function TrainingPlan() {
       moving_time: null,
       description: null,
     });
+  };
+
+  // 从 intervals.icu 重新获取 workouts 列表
+  const refetchWorkoutsFromIntervals = async () => {
+    const config = loadApiConfig();
+    if (!config.athleteId || !config.apiKey) return;
+
+    try {
+      const pastDate = new Date();
+      pastDate.setDate(pastDate.getDate() - 90);
+      const futureDate = new Date();
+      futureDate.setDate(futureDate.getDate() + 30);
+      const pastStr = toDateStr(pastDate);
+      const futureStr = toDateStr(futureDate);
+
+      const freshWorkouts = await fetchPlannedWorkouts(
+        config.athleteId,
+        config.apiKey,
+        pastStr,
+        futureStr
+      );
+
+      // 保存到本地数据库
+      await syncWorkoutsToDB(freshWorkouts);
+
+      // 更新本地状态
+      setWorkouts(freshWorkouts);
+    } catch (error) {
+      console.warn('从 intervals.icu 获取 workouts 失败:', error);
+    }
   };
 
   // 长按拖动：移动 workout 日期
@@ -262,6 +295,9 @@ export default function TrainingPlan() {
           start_date_local: dateStr,
           external_id: updatedWorkout.external_id!,
         }], false); // false = 不使用upsert，直接创建
+
+        // 重新获取 workouts 列表
+        await refetchWorkoutsFromIntervals();
       } catch (error) {
         console.warn('同步到 intervals.icu 失败:', error);
       }

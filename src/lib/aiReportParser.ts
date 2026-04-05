@@ -582,77 +582,99 @@ export function parseWorkoutSuggestionsFromReport(
       continue;
     }
 
-    // 列表格式：- 04/07 (一) 强度课：间歇功率 320W × 5 组 × 4min
+    // 列表格式：- D1 强度课：间歇功率 320W × 5 组 × 4min
+    // 或：- 04/07 (一) 强度课：间歇功率 320W × 5 组 × 4min
     // 或：- 04/07 强度课：间歇功率 320W × 5 组 × 4min
-    const listMatch = trimmed.match(/^[-*]\s*(\d{1,2}\/\d{1,2})(?:\s*\([^)]+\))?\s*[:：]?\s*(强度|间歇|恢复|LSD|耐力)/);
-    if (listMatch) {
-      const dateMatch = listMatch[1].match(/(\d{1,2})\/(\d{1,2})/);
-      if (dateMatch) {
-        const month = parseInt(dateMatch[1], 10);
-        const day = parseInt(dateMatch[2], 10);
-        const date = `${currentYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        const type = parseWorkoutType(listMatch[2]);
+    const listMatchD = trimmed.match(/^[-*]\s*(D\d)(?:\s*\([^)]+\))?\s*[:：]?\s*(强度|间歇|恢复|LSD|耐力)/i);
+    const listMatchDate = trimmed.match(/^[-*]\s*(\d{1,2}\/\d{1,2})(?:\s*\([^)]+\))?\s*[:：]?\s*(强度|间歇|恢复|LSD|耐力)/);
 
-        if (type) {
-          const suggestion: WorkoutSuggestion = { date, type };
+    if (listMatchD || listMatchDate) {
+      let date = '';
+      let type: 'intensity' | 'recovery' | 'LSD' | null = null;
 
-          // 尝试提取强度课参数
-          if (type === 'intensity') {
-            const powerMatch = trimmed.match(/(\d{2,4})\s*[wW]/);
-            const repeatsMatch = trimmed.match(/(\d+)\s*组/);
-            const durMatch = trimmed.match(/(\d+)\s*(min|分钟)/);
-
-            if (powerMatch) suggestion.intervalPower = parseInt(powerMatch[1], 10);
-            if (repeatsMatch) suggestion.numRepeats = parseInt(repeatsMatch[1], 10);
-            if (durMatch) suggestion.intervalDuration = parseInt(durMatch[1], 10) * 60;
-          }
-
-          // 提取时长
-          const totalDurMatch = trimmed.match(/(\d+)\s*(h|小时|min|分钟)/);
-          if (totalDurMatch) {
-            const val = parseInt(totalDurMatch[1], 10);
-            suggestion.moving_time = totalDurMatch[2] === 'h' || totalDurMatch[2] === '小时'
-              ? val * 3600
-              : val * 60;
-          }
-
-          suggestions.push(suggestion);
+      if (listMatchD && prospectiveWeek?.monday) {
+        date = mapDayCodeToDate(listMatchD[1], prospectiveWeek.monday);
+        type = parseWorkoutType(listMatchD[2]);
+      } else if (listMatchDate) {
+        const dateMatch = listMatchDate[1].match(/(\d{1,2})\/(\d{1,2})/);
+        if (dateMatch) {
+          const month = parseInt(dateMatch[1], 10);
+          const day = parseInt(dateMatch[2], 10);
+          date = `${currentYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          type = parseWorkoutType(listMatchDate[2]);
         }
+      }
+
+      if (date && type) {
+        const suggestion: WorkoutSuggestion = { date, type };
+
+        // 尝试提取强度课参数
+        if (type === 'intensity') {
+          const powerMatch = trimmed.match(/(\d{2,4})\s*[wW]/);
+          const repeatsMatch = trimmed.match(/(\d+)\s*组/);
+          const durMatch = trimmed.match(/(\d+)\s*(min|分钟)/);
+
+          if (powerMatch) suggestion.intervalPower = parseInt(powerMatch[1], 10);
+          if (repeatsMatch) suggestion.numRepeats = parseInt(repeatsMatch[1], 10);
+          if (durMatch) suggestion.intervalDuration = parseInt(durMatch[1], 10) * 60;
+        }
+
+        // 提取时长
+        const totalDurMatch = trimmed.match(/(\d+)\s*(h|小时|min|分钟)/);
+        if (totalDurMatch) {
+          const val = parseInt(totalDurMatch[1], 10);
+          suggestion.moving_time = totalDurMatch[2] === 'h' || totalDurMatch[2] === '小时'
+            ? val * 3600
+            : val * 60;
+        }
+
+        suggestions.push(suggestion);
       }
       continue;
     }
 
     // 行内日期+训练类型格式（无表格符号）
-    // 如：04/07 强度课 间歇功率 320W × 5 组 × 4min
-    const inlineMatch = trimmed.match(/^(\d{1,2}\/\d{1,2})\s+(强度|间歇|恢复|LSD|耐力)/);
-    if (inlineMatch) {
-      const dateMatch = inlineMatch[1].match(/(\d{1,2})\/(\d{1,2})/);
-      if (dateMatch) {
-        const month = parseInt(dateMatch[1], 10);
-        const day = parseInt(dateMatch[2], 10);
-        const date = `${currentYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        const type = parseWorkoutType(inlineMatch[2]);
+    // 如：D1 强度课 间歇功率 320W × 5 组 × 4min
+    // 或：04/07 强度课 间歇功率 320W × 5 组 × 4min
+    const inlineMatchD = trimmed.match(/^(D\d)\s+(强度|间歇|恢复|LSD|耐力)/i);
+    const inlineMatchDate = trimmed.match(/^(\d{1,2}\/\d{1,2})\s+(强度|间歇|恢复|LSD|耐力)/);
 
-        if (type) {
-          const suggestion: WorkoutSuggestion = { date, type };
+    if (inlineMatchD || inlineMatchDate) {
+      let date = '';
+      let type: 'intensity' | 'recovery' | 'LSD' | null = null;
 
-          if (type === 'intensity') {
-            const powerMatch = trimmed.match(/(\d{2,4})\s*[wW]/);
-            const repeatsMatch = trimmed.match(/(\d+)\s*组/);
-            const durMatch = trimmed.match(/(\d+)\s*(min|分钟)/);
-
-            if (powerMatch) suggestion.intervalPower = parseInt(powerMatch[1], 10);
-            if (repeatsMatch) suggestion.numRepeats = parseInt(repeatsMatch[1], 10);
-            if (durMatch) suggestion.intervalDuration = parseInt(durMatch[1], 10) * 60;
-          }
-
-          suggestions.push(suggestion);
+      if (inlineMatchD && prospectiveWeek?.monday) {
+        date = mapDayCodeToDate(inlineMatchD[1], prospectiveWeek.monday);
+        type = parseWorkoutType(inlineMatchD[2]);
+      } else if (inlineMatchDate) {
+        const dateMatch = inlineMatchDate[1].match(/(\d{1,2})\/(\d{1,2})/);
+        if (dateMatch) {
+          const month = parseInt(dateMatch[1], 10);
+          const day = parseInt(dateMatch[2], 10);
+          date = `${currentYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          type = parseWorkoutType(inlineMatchDate[2]);
         }
+      }
+
+      if (date && type) {
+        const suggestion: WorkoutSuggestion = { date, type };
+
+        if (type === 'intensity') {
+          const powerMatch = trimmed.match(/(\d{2,4})\s*[wW]/);
+          const repeatsMatch = trimmed.match(/(\d+)\s*组/);
+          const durMatch = trimmed.match(/(\d+)\s*(min|分钟)/);
+
+          if (powerMatch) suggestion.intervalPower = parseInt(powerMatch[1], 10);
+          if (repeatsMatch) suggestion.numRepeats = parseInt(repeatsMatch[1], 10);
+          if (durMatch) suggestion.intervalDuration = parseInt(durMatch[1], 10) * 60;
+        }
+
+        suggestions.push(suggestion);
       }
     }
   }
 
-  // 校正日期到前瞻周范围
+  // 校正日期到前瞻周范围（对非 D1-D7 格式的日期）
   if (prospectiveWeek && suggestions.length > 0) {
     return suggestions.map(s => ({
       ...s,

@@ -71,19 +71,21 @@ export default function WorkoutEditorModal({
         const lowerName = (workout.name || '').toLowerCase();
         const lowerDesc = (workout.description || '').toLowerCase();
 
-        if (lowerName.includes('恢复') || lowerName.includes('recovery') || lowerName.includes('z2') || lowerDesc.includes('z2')) {
-          rawType = 'recovery';
-        } else if (lowerName.includes('lsd') || lowerName.includes('长距离') || lowerName.includes('耐力') || lowerDesc.includes('lsd') || lowerDesc.includes('户外长距离')) {
+        if (lowerName.includes('lsd') || lowerDesc.includes('lsd') || lowerDesc.includes('户外长距离')) {
           rawType = 'LSD';
+        } else if (lowerName.includes('恢复') || lowerName.includes('recovery') || lowerName.includes('z2') || lowerDesc.includes('z2')) {
+          rawType = 'recovery';
         } else if (lowerName.includes('间歇') || lowerName.includes('强度') || lowerDesc.match(/\d+x/) || lowerDesc.match(/-\d+m\s+\d+w/i)) {
           rawType = 'intensity';
+        } else if (lowerName.includes('耐力') || lowerName.includes('endurance')) {
+          rawType = 'LSD';
         } else {
           rawType = 'intensity'; // 默认强度课
         }
       }
 
       // 'endurance' 也视为 LSD
-      const type: WorkoutType = rawType === 'endurance' ? 'LSD' : rawType as WorkoutType;
+      const type: WorkoutType = (rawType === 'endurance' || rawType === 'LSD') ? 'LSD' : rawType as WorkoutType;
       setWorkoutType(type);
       setName(workout.name || '');
       setDate(workout.start_date_local?.split('T')[0] || '');
@@ -259,21 +261,8 @@ export default function WorkoutEditorModal({
 
         <div className="px-5 pb-24 pt-4 overflow-y-auto flex-1">
           <h3 className="text-base font-bold text-gray-900 dark:text-white mb-4">
-            {!workout || workout.id.startsWith('new_') ? '新建训练' : `编辑训练 · ${date}`}
+            {!workout || workout.id.startsWith('new_') ? '新建训练' : name || '编辑训练'}
           </h3>
-
-          {/* 日期选择 */}
-          <div className="mb-4">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              日期
-            </label>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#2a2b35] text-gray-900 dark:text-white"
-            />
-          </div>
 
           {/* 训练类型选择 */}
           <div className="mb-4">

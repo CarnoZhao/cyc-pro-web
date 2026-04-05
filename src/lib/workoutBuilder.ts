@@ -225,7 +225,7 @@ export function buildIntensityWorkout(config: IntensityWorkoutConfig): WorkoutBu
 
   // 生成名称
   const intervalMin = Math.floor(intervalDuration / 60);
-  const name = `间歇训练 ${intervalPower}W×${numRepeats}×${intervalMin}min`;
+  const name = `强度课【${numRepeats}x${intervalMin}min@${intervalPower}W】`;
 
   return {
     name,
@@ -367,7 +367,7 @@ export function buildZ2RecoveryWorkout(ftp: number = 260, numRepeats: number = 4
 
   // 生成名称
   const totalMin = Math.floor(totalDuration / 60);
-  const name = `Z2恢复骑 ${totalMin}min`;
+  const name = `恢复课【Z2 Recovery ${totalMin}min】`;
 
   return {
     name,
@@ -472,7 +472,7 @@ export function buildLSDWorkout(config: LSDWorkoutConfig): WorkoutBuildResult {
     : `${minutes}min`;
 
   return {
-    name: `LSD ${durationLabel}`,
+    name: `LSD【Endurance ${durationLabel}】`,
     description: lines.join('\n'),
     moving_time: totalDuration,
     estimated_tss: tss,

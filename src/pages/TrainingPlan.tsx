@@ -794,9 +794,6 @@ export default function TrainingPlan() {
                                       {displayTime != null && <span>{formatDuration(displayTime)}</span>}
                                       {displayTss != null && <span>{displayTss}</span>}
                                     </div>
-                                    {canDrag && (
-                                      <span className="text-[8px] opacity-50 mt-0.5">长按可移动</span>
-                                    )}
                                   </div>
                                 );
                               })}

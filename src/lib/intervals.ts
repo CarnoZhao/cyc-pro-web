@@ -265,7 +265,7 @@ export async function fetchPlannedWorkouts(
       moving_time: e.moving_time != null ? Math.round(Number(e.moving_time)) : null,
       description: e.description || null,
       paired_activity_id: e.paired_activity_id != null ? String(e.paired_activity_id) : undefined,
-      external_id: e.uid || undefined,
+      external_id: e.external_id || undefined,
       workout_type: e.type === 'Ride' ? undefined : (e.type as 'intensity' | 'recovery' | 'endurance' | 'LSD' | undefined),
     }));
 }

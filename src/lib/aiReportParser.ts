@@ -16,59 +16,6 @@ export interface WorkoutSuggestion {
 }
 
 /**
- * 解析时长字符串为秒数
- * 支持格式：60min, 1h, 1h30min, 4min, 90s
- */
-function parseDuration(str: string): number | null {
-  const s = str.trim().toLowerCase();
-
-  // 纯数字（假设为分钟）
-  const numMatch = s.match(/^(\d+)$/);
-  if (numMatch) {
-    return parseInt(numMatch[1], 10) * 60;
-  }
-
-  // Xh Ymin 格式
-  const hourMinMatch = s.match(/(\d+)\s*h(?:\s*(\d+)\s*min)?/);
-  if (hourMinMatch) {
-    const hours = parseInt(hourMinMatch[1], 10);
-    const mins = hourMinMatch[2] ? parseInt(hourMinMatch[2], 10) : 0;
-    return hours * 3600 + mins * 60;
-  }
-
-  // Xmin 格式
-  const minMatch = s.match(/(\d+)\s*min/);
-  if (minMatch) {
-    return parseInt(minMatch[1], 10) * 60;
-  }
-
-  // Xs 格式
-  const secMatch = s.match(/(\d+)\s*s(?:ec)?/);
-  if (secMatch) {
-    return parseInt(secMatch[1], 10);
-  }
-
-  return null;
-}
-
-/**
- * 解析功率值
- * 支持格式：320W, 320w, 320
- */
-function parsePower(str: string): number | null {
-  const match = str.match(/(\d+)\s*w(?:att)?/i);
-  if (match) {
-    return parseInt(match[1], 10);
-  }
-  // 纯数字，假设为瓦特
-  const numMatch = str.match(/^(\d{2,4})$/);
-  if (numMatch) {
-    return parseInt(numMatch[1], 10);
-  }
-  return null;
-}
-
-/**
  * 解析训练类型
  */
 function parseWorkoutType(str: string): 'intensity' | 'recovery' | 'LSD' | null {
@@ -87,48 +34,135 @@ function parseWorkoutType(str: string): 'intensity' | 'recovery' | 'LSD' | null 
 
 /**
  * 从 Markdown 表格行解析训练建议
- * 预期格式：| MM/DD | 训练类型 | 功率 | 组数 | 每组时长 | 总时长 | 备注 |
+ * 支持多种列顺序，通过列名识别
  */
 function parseTableRow(row: string, year: number = new Date().getFullYear()): WorkoutSuggestion | null {
   const cells = row.split('|').map(c => c.trim()).filter(Boolean);
   if (cells.length < 2) return null;
 
-  const [dateCell, typeCell, powerCell, repeatsCell, durationCell, totalDurationCell, notesCell] = cells;
+  // 跳过表头分隔符行（如 |---|---|）
+  if (cells.every(c => /^[-:]+$/.test(c))) return null;
 
-  // 解析日期
-  const dateMatch = dateCell.match(/(\d{1,2})\/(\d{1,2})/);
-  if (!dateMatch) return null;
+  // 第一列通常是日期
+  const dateCell = cells[0];
+
+  // 跳过表头行
+  if (dateCell.includes('日期') || dateCell.toLowerCase().includes('date')) return null;
+
+  // 解析日期 - 支持多种格式
+  let dateMatch = dateCell.match(/(\d{1,2})\/(\d{1,2})/);
+  if (!dateMatch) {
+    // 尝试 YYYY-MM-DD 格式
+    dateMatch = dateCell.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (dateMatch) {
+      const y = parseInt(dateMatch[1], 10);
+      const m = parseInt(dateMatch[2], 10);
+      const d = parseInt(dateMatch[3], 10);
+      const date = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      // 继续处理其他列
+      return parseTableRowCells(cells.slice(1), date, year);
+    }
+    // 尝试 MM-DD 格式
+    dateMatch = dateCell.match(/(\d{1,2})-(\d{1,2})/);
+    if (dateMatch) {
+      const m = parseInt(dateMatch[1], 10);
+      const d = parseInt(dateMatch[2], 10);
+      const date = `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      return parseTableRowCells(cells.slice(1), date, year);
+    }
+    return null;
+  }
+
   const month = parseInt(dateMatch[1], 10);
   const day = parseInt(dateMatch[2], 10);
   const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
-  // 解析类型
-  const type = parseWorkoutType(typeCell);
+  return parseTableRowCells(cells.slice(1), date, year);
+}
+
+/**
+ * 解析表格行的其他列
+ */
+function parseTableRowCells(
+  cells: string[],
+  date: string,
+  _year: number
+): WorkoutSuggestion | null {
+  // 遍历所有列，识别训练类型
+  let type: 'intensity' | 'recovery' | 'LSD' | null = null;
+  let intervalPower: number | undefined;
+  let numRepeats: number | undefined;
+  let intervalDuration: number | undefined;
+  let moving_time: number | undefined;
+  let notes: string | undefined;
+
+  for (const cell of cells) {
+    const lowerCell = cell.toLowerCase();
+
+    // 识别训练类型
+    if (!type) {
+      if (lowerCell.includes('强度') || lowerCell.includes('间歇') || lowerCell.includes('interval')) {
+        type = 'intensity';
+      } else if (lowerCell.includes('恢复') || lowerCell.includes('recovery')) {
+        type = 'recovery';
+      } else if (lowerCell.includes('lsd') || lowerCell.includes('长距离') || lowerCell.includes('耐力') || lowerCell.includes('endurance')) {
+        type = 'LSD';
+      }
+    }
+
+    // 解析功率
+    const powerMatch = cell.match(/(\d{2,4})\s*[wW]/);
+    if (powerMatch && !intervalPower) {
+      intervalPower = parseInt(powerMatch[1], 10);
+    }
+
+    // 解析组数
+    const repeatsMatch = cell.match(/(\d+)\s*组/);
+    if (repeatsMatch && !numRepeats) {
+      numRepeats = parseInt(repeatsMatch[1], 10);
+    }
+    // 也可能是纯数字
+    if (!repeatsMatch && /^\d{1,2}$/.test(cell) && !intervalPower) {
+      const num = parseInt(cell, 10);
+      if (num >= 1 && num <= 15) {
+        numRepeats = num;
+      }
+    }
+
+    // 解析时长
+    const durMatch = cell.match(/(\d+)\s*(min|分钟|h|小时)/i);
+    if (durMatch) {
+      const val = parseInt(durMatch[1], 10);
+      if (durMatch[2].toLowerCase() === 'h' || durMatch[2] === '小时') {
+        if (!moving_time) moving_time = val * 3600;
+      } else {
+        // 如果已经有组数，这可能是每组时长
+        if (numRepeats && !intervalDuration) {
+          intervalDuration = val * 60;
+        } else if (!moving_time) {
+          moving_time = val * 60;
+        }
+      }
+    }
+
+    // 备注列：非数字、非类型的文本
+    if (cell.length > 3 && !cell.match(/^\d/) && !cell.match(/[wW组minh]/) && !lowerCell.includes('强度') && !lowerCell.includes('恢复') && !lowerCell.includes('lsd')) {
+      if (!notes) notes = cell;
+    }
+  }
+
   if (!type) return null;
 
   const suggestion: WorkoutSuggestion = { date, type };
 
-  // 强度课：解析功率、组数、时长
   if (type === 'intensity') {
-    suggestion.intervalPower = parsePower(powerCell) ?? undefined;
-    suggestion.numRepeats = repeatsCell ? parseInt(repeatsCell, 10) : undefined;
-
-    if (durationCell) {
-      const dur = parseDuration(durationCell);
-      if (dur) suggestion.intervalDuration = dur;
-    }
+    suggestion.intervalPower = intervalPower;
+    suggestion.numRepeats = numRepeats;
+    suggestion.intervalDuration = intervalDuration;
   }
 
-  // 总时长
-  if (totalDurationCell) {
-    const totalDur = parseDuration(totalDurationCell);
-    if (totalDur) suggestion.moving_time = totalDur;
-  }
-
-  // 备注
-  if (notesCell) {
-    suggestion.notes = notesCell;
-  }
+  if (moving_time) suggestion.moving_time = moving_time;
+  if (notes) suggestion.notes = notes;
 
   return suggestion;
 }
@@ -142,14 +176,48 @@ export function parseWorkoutSuggestionsFromReport(report: string): WorkoutSugges
   const currentYear = new Date().getFullYear();
 
   const lines = report.split('\n');
+  let inTable = false;
+  let tableHeaderSkipped = false;
 
   for (const line of lines) {
-    // 跳过空行和表头分隔符
-    if (!line.trim() || line.match(/^\s*[\|: -]+\s*$/)) continue;
+    const trimmed = line.trim();
+
+    // 跳过空行
+    if (!trimmed) {
+      inTable = false;
+      tableHeaderSkipped = false;
+      continue;
+    }
+
+    // 表格分隔符行（如 |---|---|）
+    if (trimmed.match(/^\|[\s\-:|]+\|$/)) {
+      continue;
+    }
 
     // 表格行格式
-    if (line.includes('|')) {
-      const suggestion = parseTableRow(line, currentYear);
+    if (trimmed.includes('|')) {
+      // 检测是否是表头行
+      const cells = trimmed.split('|').map(c => c.trim()).filter(Boolean);
+      const isHeader = cells.some(c =>
+        c.includes('日期') ||
+        c.toLowerCase().includes('date') ||
+        c.includes('训练类型') ||
+        c.toLowerCase().includes('type')
+      );
+
+      if (isHeader) {
+        inTable = true;
+        tableHeaderSkipped = true;
+        continue;
+      }
+
+      // 如果还没有跳过表头，跳过第一行
+      if (inTable && !tableHeaderSkipped) {
+        tableHeaderSkipped = true;
+        continue;
+      }
+
+      const suggestion = parseTableRow(trimmed, currentYear);
       if (suggestion) {
         suggestions.push(suggestion);
       }
@@ -157,7 +225,8 @@ export function parseWorkoutSuggestionsFromReport(report: string): WorkoutSugges
     }
 
     // 列表格式：- 04/07 (一) 强度课：间歇功率 320W × 5 组 × 4min
-    const listMatch = line.match(/-\s*(\d{1,2}\/\d{1,2})\s*(?:\([^)]+\))?\s*(强度课|恢复课|LSD)/);
+    // 或：- 04/07 强度课：间歇功率 320W × 5 组 × 4min
+    const listMatch = trimmed.match(/^[-*]\s*(\d{1,2}\/\d{1,2})(?:\s*\([^)]+\))?\s*[:：]?\s*(强度|间歇|恢复|LSD|耐力)/);
     if (listMatch) {
       const dateMatch = listMatch[1].match(/(\d{1,2})\/(\d{1,2})/);
       if (dateMatch) {
@@ -171,9 +240,48 @@ export function parseWorkoutSuggestionsFromReport(report: string): WorkoutSugges
 
           // 尝试提取强度课参数
           if (type === 'intensity') {
-            const powerMatch = line.match(/(\d+)\s*[wW]/);
-            const repeatsMatch = line.match(/(\d+)\s*组/);
-            const durMatch = line.match(/(\d+)\s*min/);
+            const powerMatch = trimmed.match(/(\d{2,4})\s*[wW]/);
+            const repeatsMatch = trimmed.match(/(\d+)\s*组/);
+            const durMatch = trimmed.match(/(\d+)\s*(min|分钟)/);
+
+            if (powerMatch) suggestion.intervalPower = parseInt(powerMatch[1], 10);
+            if (repeatsMatch) suggestion.numRepeats = parseInt(repeatsMatch[1], 10);
+            if (durMatch) suggestion.intervalDuration = parseInt(durMatch[1], 10) * 60;
+          }
+
+          // 提取时长
+          const totalDurMatch = trimmed.match(/(\d+)\s*(h|小时|min|分钟)/);
+          if (totalDurMatch) {
+            const val = parseInt(totalDurMatch[1], 10);
+            suggestion.moving_time = totalDurMatch[2] === 'h' || totalDurMatch[2] === '小时'
+              ? val * 3600
+              : val * 60;
+          }
+
+          suggestions.push(suggestion);
+        }
+      }
+      continue;
+    }
+
+    // 行内日期+训练类型格式（无表格符号）
+    // 如：04/07 强度课 间歇功率 320W × 5 组 × 4min
+    const inlineMatch = trimmed.match(/^(\d{1,2}\/\d{1,2})\s+(强度|间歇|恢复|LSD|耐力)/);
+    if (inlineMatch) {
+      const dateMatch = inlineMatch[1].match(/(\d{1,2})\/(\d{1,2})/);
+      if (dateMatch) {
+        const month = parseInt(dateMatch[1], 10);
+        const day = parseInt(dateMatch[2], 10);
+        const date = `${currentYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const type = parseWorkoutType(inlineMatch[2]);
+
+        if (type) {
+          const suggestion: WorkoutSuggestion = { date, type };
+
+          if (type === 'intensity') {
+            const powerMatch = trimmed.match(/(\d{2,4})\s*[wW]/);
+            const repeatsMatch = trimmed.match(/(\d+)\s*组/);
+            const durMatch = trimmed.match(/(\d+)\s*(min|分钟)/);
 
             if (powerMatch) suggestion.intervalPower = parseInt(powerMatch[1], 10);
             if (repeatsMatch) suggestion.numRepeats = parseInt(repeatsMatch[1], 10);

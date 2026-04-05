@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useSyncExternalStore, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Sparkles, Loader2, Trash2, FileText, RefreshCw } from 'lucide-react';
+import { Sparkles, Loader2, Trash2, FileText, RefreshCw, Calendar } from 'lucide-react';
 import { getAiReports, deleteAiReport, invalidateAiReportsCache, getAllDailyContexts, deleteDailyContext, saveAiReport, updateAiReportReply, type AiReport } from '../lib/db';
 import { aiReportStore, REPORT_TYPE_LABELS, REPORT_TYPE_EMOJIS, rebuildPrompt, composeTaskPrompt } from '../lib/aiReportStore';
 import { getOrGenerateDailyContext } from '../lib/contextService';
@@ -9,7 +9,11 @@ import { parseStructuredReport } from '../types/structuredReport';
 import MarkdownContent from '../components/MarkdownContent';
 import StructuredReportView from '../components/StructuredReportView';
 import DetailDrawer from '../components/DetailDrawer';
-import type { DailyContext } from '../types/intervals';
+import ApplyWorkoutSuggestions from '../components/ApplyWorkoutSuggestions';
+import { syncWorkoutsToDB } from '../lib/db';
+import { bulkUpsertWorkouts, generateExternalId } from '../lib/intervals';
+import { loadApiConfig } from '../lib/config';
+import type { DailyContext, PlannedWorkout } from '../types/intervals';
 
 /** 智能渲染报告内容：自动检测 JSON 结构化报告或 Markdown */
 function ReportContent({ reply }: { reply: string }) {
@@ -55,6 +59,7 @@ export default function AiReports() {
   const [, setIsGenerating] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
+  const [showApplySuggestions, setShowApplySuggestions] = useState(false);
   const generatingReportIdRef = useRef<string | null>(null);
   const prevDataVersionRef = useRef<number | null>(null);
 
@@ -195,6 +200,35 @@ export default function AiReports() {
       loadReports();
     }
     setIsDeleting(false);
+  };
+
+  // 应用训练建议
+  const handleApplyWorkoutSuggestions = async (workouts: PlannedWorkout[]) => {
+    // 为每个 workout 生成 external_id
+    const workoutsWithExternalId = workouts.map(w => ({
+      ...w,
+      external_id: generateExternalId(),
+    }));
+
+    // 保存到本地数据库
+    await syncWorkoutsToDB(workoutsWithExternalId);
+
+    // 异步同步到 intervals.icu
+    const config = loadApiConfig();
+    if (config.athleteId && config.apiKey) {
+      try {
+        await bulkUpsertWorkouts(config.athleteId, config.apiKey, workoutsWithExternalId.map(w => ({
+          name: w.name,
+          description: w.description || '',
+          type: 'Ride',
+          category: 'WORKOUT',
+          start_date_local: w.start_date_local,
+          external_id: w.external_id!,
+        })));
+      } catch (error) {
+        console.warn('同步到 intervals.icu 失败:', error);
+      }
+    }
   };
 
 
@@ -446,6 +480,16 @@ export default function AiReports() {
 
               {activeReport.status !== 'generating' && (
                 <div className="mt-6 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2">
+                  {/* 计划评价报告：应用训练建议 */}
+                  {activeReport.type === 'plan_advice' && activeReport.reply && (
+                    <button
+                      onClick={() => setShowApplySuggestions(true)}
+                      className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors text-sm"
+                    >
+                      <Calendar size={16} />
+                      应用训练建议
+                    </button>
+                  )}
                   <button
                     onClick={handleRegenerate}
                     disabled={isRegenerating}
@@ -547,6 +591,15 @@ export default function AiReports() {
               </div>
             </div>
         </DetailDrawer>
+      )}
+
+      {/* 应用训练建议弹窗 */}
+      {showApplySuggestions && activeReport?.reply && (
+        <ApplyWorkoutSuggestions
+          reportContent={activeReport.reply}
+          onApply={handleApplyWorkoutSuggestions}
+          onClose={() => setShowApplySuggestions(false)}
+        />
       )}
     </div>
   );

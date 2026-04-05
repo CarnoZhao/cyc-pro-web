@@ -1,10 +1,10 @@
-import type { ActivityDBRecord, PlannedWorkout, WellnessDBRecord, SyncState, DailyContext } from '../types/intervals';
+import type { ActivityDBRecord, PlannedWorkout, WellnessDBRecord, SyncState, DailyContext, FtpRecord } from '../types/intervals';
 import type { AiReport } from './db';
 import type { DbProvider } from './dbProvider';
 
 const DB_NAME = 'cyc-pro-db';
-const DB_VERSION = 1;
-const STORES = ['activities', 'workouts', 'wellness', 'ai_reports', 'sync_state', 'daily_context'] as const;
+const DB_VERSION = 2;
+const STORES = ['activities', 'workouts', 'wellness', 'ai_reports', 'sync_state', 'daily_context', 'ftp'] as const;
 type StoreName = (typeof STORES)[number];
 
 function openDb(): Promise<IDBDatabase> {
@@ -180,6 +180,22 @@ export class LocalDbProvider implements DbProvider {
     await idbPut('daily_context', context);
   }
 
+  // FTP
+  async upsertFtp(records: FtpRecord[]): Promise<void> {
+    await idbPutBatch('ftp', records);
+  }
+
+  async getFtp(oldest: string, newest: string): Promise<FtpRecord[]> {
+    const all = await idbGetAll<FtpRecord>('ftp');
+    return all
+      .filter(r => r.id >= oldest && r.id <= newest)
+      .sort((a, b) => b.id.localeCompare(a.id));
+  }
+
+  async getFtpByDate(date: string): Promise<FtpRecord | undefined> {
+    return idbGet<FtpRecord>('ftp', date);
+  }
+
   // Full data export
   async getAllActivities(): Promise<ActivityDBRecord[]> {
     return idbGetAll<ActivityDBRecord>('activities');
@@ -203,5 +219,9 @@ export class LocalDbProvider implements DbProvider {
 
   async getAllSyncStates(): Promise<SyncState[]> {
     return idbGetAll<SyncState>('sync_state');
+  }
+
+  async getAllFtp(): Promise<FtpRecord[]> {
+    return idbGetAll<FtpRecord>('ftp');
   }
 }

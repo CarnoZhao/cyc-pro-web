@@ -1,4 +1,4 @@
-import type { Activity, ActivityDBRecord, PlannedWorkout, WellnessRaw, WellnessDBRecord, DailyContext } from '../types/intervals';
+import type { Activity, ActivityDBRecord, PlannedWorkout, WellnessRaw, WellnessDBRecord, DailyContext, FtpRecord } from '../types/intervals';
 import { getDbProvider } from './dbProvider';
 
 /**
@@ -572,7 +572,7 @@ export async function saveDailyContext(context: DailyContext): Promise<boolean> 
 const FTP_STORAGE_KEY = 'athlete_ftp';
 
 /**
- * 获取存储的 FTP 值
+ * 获取存储的 FTP 值（最新值）
  * 优先 localStorage，默认返回 280
  */
 export function getStoredFtp(): number {
@@ -589,12 +589,108 @@ export function getStoredFtp(): number {
 }
 
 /**
- * 存储 FTP 值到 localStorage
+ * 存储 FTP 值到 localStorage（最新值缓存）
  */
 export function setStoredFtp(ftp: number): void {
   try {
     localStorage.setItem(FTP_STORAGE_KEY, String(ftp));
   } catch { /* ignore */ }
+}
+
+// ============================================================
+// FTP 数据操作（按日期存储）
+// ============================================================
+
+/**
+ * FTP 内存缓存
+ */
+interface FtpCacheEntry {
+  data: FtpRecord[];
+  timestamp: number;
+  oldest: string;
+  newest: string;
+}
+
+let ftpCache: FtpCacheEntry | null = null;
+
+export function invalidateFtpCache(): void {
+  ftpCache = null;
+}
+
+/**
+ * 同步 FTP 数据到数据库（按日期存储）
+ */
+export async function syncFtpToDB(records: FtpRecord[]): Promise<boolean> {
+  if (!records || records.length === 0) return true;
+
+  try {
+    await getDbProvider().upsertFtp(records);
+    invalidateFtpCache();
+    return true;
+  } catch (e) {
+    console.error('同步 FTP 数据失败:', e);
+    return false;
+  }
+}
+
+/**
+ * 从数据库获取指定日期范围的 FTP 数据
+ */
+export async function getFtpFromDB(
+  oldest: string,
+  newest: string
+): Promise<FtpRecord[]> {
+  if (
+    ftpCache &&
+    ftpCache.oldest === oldest &&
+    ftpCache.newest === newest &&
+    Date.now() - ftpCache.timestamp < CACHE_TTL_MS
+  ) {
+    return ftpCache.data;
+  }
+
+  try {
+    const records = await getDbProvider().getFtp(oldest, newest);
+    ftpCache = { data: records, timestamp: Date.now(), oldest, newest };
+    return records;
+  } catch (e) {
+    console.error('获取 FTP 数据失败:', e);
+    return [];
+  }
+}
+
+/**
+ * 获取指定日期的 FTP 值
+ * 如果该日期没有记录，返回最新的 localStorage 缓存值
+ */
+export async function getFtpForDate(date: string): Promise<number> {
+  try {
+    const record = await getDbProvider().getFtpByDate(date);
+    if (record && record.ftp > 0) {
+      return record.ftp;
+    }
+  } catch { /* ignore */ }
+
+  // 兜底：返回 localStorage 中缓存的最新值
+  return getStoredFtp();
+}
+
+/**
+ * 获取 FTP 记录并合并到 wellness 数据的映射中
+ * 用于每日简报显示每天的 FTP 值
+ */
+export async function getFtpMapForDates(
+  oldest: string,
+  newest: string
+): Promise<Map<string, number>> {
+  const records = await getFtpFromDB(oldest, newest);
+  const map = new Map<string, number>();
+  for (const r of records) {
+    if (r.ftp > 0) {
+      map.set(r.id, r.ftp);
+    }
+  }
+  return map;
 }
 
 // Re-export storage mode helpers for UI usage

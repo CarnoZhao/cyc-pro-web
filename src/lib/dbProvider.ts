@@ -1,4 +1,4 @@
-import type { ActivityDBRecord, PlannedWorkout, WellnessDBRecord, SyncState, DailyContext } from '../types/intervals';
+import type { ActivityDBRecord, PlannedWorkout, WellnessDBRecord, SyncState, DailyContext, FtpRecord } from '../types/intervals';
 import type { AiReport } from './db';
 import { SupabaseProvider } from './supabaseProvider';
 
@@ -39,12 +39,16 @@ export interface DbProvider {
   getAllDailyContexts(limit: number): Promise<DailyContext[]>;
   deleteDailyContext(date: string): Promise<void>;
   upsertDailyContext(context: DailyContext): Promise<void>;
+  upsertFtp(records: FtpRecord[]): Promise<void>;
+  getFtp(oldest: string, newest: string): Promise<FtpRecord[]>;
+  getFtpByDate(date: string): Promise<FtpRecord | undefined>;
   getAllActivities(): Promise<ActivityDBRecord[]>;
   getAllWorkouts(): Promise<PlannedWorkout[]>;
   getAllWellness(): Promise<WellnessDBRecord[]>;
   getAllAiReports(): Promise<AiReport[]>;
   getAllDailyContextsFull(): Promise<DailyContext[]>;
   getAllSyncStates(): Promise<SyncState[]>;
+  getAllFtp(): Promise<FtpRecord[]>;
 }
 
 // HTTP provider — calls the Node.js + SQLite backend
@@ -183,6 +187,23 @@ class HttpProvider implements DbProvider {
     await this.post('/db/daily-context', context);
   }
 
+  // FTP
+  async upsertFtp(records: FtpRecord[]): Promise<void> {
+    await this.post('/db/ftp', records);
+  }
+
+  async getFtp(oldest: string, newest: string): Promise<FtpRecord[]> {
+    return this.get('/db/ftp', { oldest, newest });
+  }
+
+  async getFtpByDate(date: string): Promise<FtpRecord | undefined> {
+    try {
+      return await this.get<FtpRecord>(`/db/ftp/${date}`);
+    } catch {
+      return undefined;
+    }
+  }
+
   // Full data export
   async getAllActivities(): Promise<ActivityDBRecord[]> {
     return this.get('/db/activities/all');
@@ -206,6 +227,10 @@ class HttpProvider implements DbProvider {
 
   async getAllSyncStates(): Promise<SyncState[]> {
     return this.get('/db/sync-state/all');
+  }
+
+  async getAllFtp(): Promise<FtpRecord[]> {
+    return this.get('/db/ftp/all');
   }
 }
 

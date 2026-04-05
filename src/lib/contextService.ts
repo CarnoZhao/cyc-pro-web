@@ -6,6 +6,7 @@ import {
   getWellnessFromDB,
   getActivitiesFromDB,
   getWorkoutsFromDB,
+  getFtpMapForDates,
   getStoredFtp,
 } from './db';
 import { createSession, sendMessage, SYSTEM_PROMPTS, fillPromptTemplate } from './llm';
@@ -65,18 +66,20 @@ function buildFitnessStatus(date: string, wellness: WellnessDBRecord | null): st
   return lines.join('\n') + '\n';
 }
 
-function buildWellnessTrend(records: WellnessDBRecord[]): string {
+function buildWellnessTrend(records: WellnessDBRecord[], ftpMap: Map<string, number>): string {
   if (records.length === 0) return '';
 
-  const header = '日期 | CTL | ATL | 静息HR | HRV | 睡眠h | 睡眠HR | 体重';
+  const header = '日期 | CTL | ATL | 静息HR | HRV | 睡眠h | 睡眠HR | 体重 | FTP';
   const rows = records.map(w => {
     const sleepHours = w.sleep_secs != null ? (w.sleep_secs / 3600).toFixed(1) : '-';
+    const ftp = ftpMap.get(w.id) ?? '-';
     return [
       w.id,
       fmt(w.ctl), fmt(w.atl),
       fmt(w.resting_hr), fmt(w.hrv, 1),
       sleepHours, fmt(w.avg_sleeping_hr),
       fmt(w.weight, 1),
+      ftp === '-' ? '-' : String(ftp),
     ].join(' | ');
   });
 
@@ -196,11 +199,13 @@ export async function getOrGenerateDailyContext(
     recentActivities,
     pastWorkouts,
     futureWorkouts,
+    ftpMap,
   ] = await Promise.all([
     getWellnessFromDB(wellnessOldest, dataDate),
     getActivitiesFromDB(7, 0),
     getWorkoutsFromDB(pastWorkoutsOldest, dataDate),
     getWorkoutsFromDB(date, futureWorkoutsNewest),
+    getFtpMapForDates(wellnessOldest, dataDate),
   ]);
 
   // 3. 当天 wellness 记录（基于 dataDate，即 date-1）
@@ -215,7 +220,7 @@ export async function getOrGenerateDailyContext(
   // 5. 组装数据摘要
   const sections = [
     buildFitnessStatus(date, todayWellness),
-    buildWellnessTrend(wellnessRecords),
+    buildWellnessTrend(wellnessRecords, ftpMap),
     buildRecentActivities(filteredActivities),
     buildPlanCompliance(pastWorkouts, filteredActivities),
     buildUpcomingPlan(futureWorkouts),

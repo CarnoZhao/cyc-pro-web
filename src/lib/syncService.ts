@@ -4,6 +4,7 @@ import {
   syncWorkoutsToDB,
   syncWellnessToDB,
   syncSingleActivityToDB,
+  syncFtpToDB,
   deleteWorkoutsFromDB,
   getLastSyncTime,
   updateLastSyncTime,
@@ -11,6 +12,7 @@ import {
   invalidateActivitiesCache,
   invalidateWorkoutsCache,
   invalidateWellnessCache,
+  invalidateFtpCache,
   setStoredFtp,
 } from './db';
 import {
@@ -176,12 +178,23 @@ export async function runIncrementalSync(
     console.warn('增量同步 Wellness 失败:', error);
   }
 
-  // 4. 同步 FTP（运动员设置）
+  // 4. 同步 FTP（运动员设置）- 存储到数据库（按日期）
   onProgress?.({ phase: '设置', detail: '获取 FTP 设置...' });
   try {
     const settings = await fetchAthleteSettings(athleteId, apiKey);
     if (settings?.ftp) {
+      // 存储到 localStorage（最新值缓存）
       setStoredFtp(settings.ftp);
+
+      // 存储到数据库（今天日期的 FTP 记录）
+      const ftpRecord = {
+        id: todayStr,
+        ftp: settings.ftp,
+        updated_at: new Date().toISOString(),
+      };
+      await syncFtpToDB([ftpRecord]);
+      invalidateFtpCache();
+
       onProgress?.({ phase: '设置', detail: `FTP: ${settings.ftp}W` });
     }
   } catch (error) {
@@ -295,12 +308,23 @@ export async function runFullSync(
     onProgress?.({ phase: 'Wellness', detail: `同步失败: ${error}` });
   }
 
-  // 4. 同步 FTP（运动员设置）
+  // 4. 同步 FTP（运动员设置）- 存储到数据库（按日期）
   onProgress?.({ phase: '设置', detail: '获取 FTP 设置...' });
   try {
     const settings = await fetchAthleteSettings(athleteId, apiKey);
     if (settings?.ftp) {
+      // 存储到 localStorage（最新值缓存）
       setStoredFtp(settings.ftp);
+
+      // 存储到数据库（今天日期的 FTP 记录）
+      const ftpRecord = {
+        id: todayStr,
+        ftp: settings.ftp,
+        updated_at: new Date().toISOString(),
+      };
+      await syncFtpToDB([ftpRecord]);
+      invalidateFtpCache();
+
       onProgress?.({ phase: '设置', detail: `FTP: ${settings.ftp}W` });
     }
   } catch (error) {
@@ -312,6 +336,7 @@ export async function runFullSync(
   invalidateActivitiesCache();
   invalidateWorkoutsCache();
   invalidateWellnessCache();
+  invalidateFtpCache();
 
   onProgress?.({ phase: '完成', detail: `全量同步完成：${activityCount} 活动 / ${workoutCount} 计划 / ${wellnessCount} 天 Wellness` });
   return { activityCount, workoutCount, wellnessCount };

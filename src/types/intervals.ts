@@ -93,6 +93,15 @@ export interface DailyContext {
 }
 
 /**
+ * FTP 记录（以日期为 key）
+ */
+export interface FtpRecord {
+  id: string; // YYYY-MM-DD 格式
+  ftp: number;
+  updated_at: string;
+}
+
+/**
  * 训练计划条目（来自 Intervals.icu events API）
  */
 export interface PlannedWorkout {

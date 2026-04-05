@@ -115,6 +115,12 @@ db.exec(`
     generated_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS ftp (
+    id TEXT PRIMARY KEY,
+    ftp INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS week_phases (
     monday TEXT PRIMARY KEY,
     phase TEXT NOT NULL

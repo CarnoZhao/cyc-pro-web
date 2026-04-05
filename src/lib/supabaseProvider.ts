@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import type { ActivityDBRecord, PlannedWorkout, WellnessDBRecord, SyncState, DailyContext } from '../types/intervals';
+import type { ActivityDBRecord, PlannedWorkout, WellnessDBRecord, SyncState, DailyContext, FtpRecord } from '../types/intervals';
 import type { AiReport } from './db';
 import type { DbProvider } from './dbProvider';
 
@@ -177,6 +177,33 @@ export class SupabaseProvider implements DbProvider {
     if (error) throw error;
   }
 
+  // FTP
+  async upsertFtp(records: FtpRecord[]): Promise<void> {
+    const { error } = await supabase.from('ftp').upsert(records, { onConflict: 'id' });
+    if (error) throw error;
+  }
+
+  async getFtp(oldest: string, newest: string): Promise<FtpRecord[]> {
+    const { data, error } = await supabase
+      .from('ftp')
+      .select('*')
+      .gte('id', oldest)
+      .lte('id', newest)
+      .order('id', { ascending: false });
+    if (error) throw error;
+    return (data ?? []) as FtpRecord[];
+  }
+
+  async getFtpByDate(date: string): Promise<FtpRecord | undefined> {
+    const { data, error } = await supabase
+      .from('ftp')
+      .select('*')
+      .eq('id', date)
+      .single();
+    if (error) return undefined;
+    return data as FtpRecord;
+  }
+
   // Full data export
   async getAllActivities(): Promise<ActivityDBRecord[]> {
     const { data, error } = await supabase.from('activities').select('*');
@@ -212,5 +239,11 @@ export class SupabaseProvider implements DbProvider {
     const { data, error } = await supabase.from('sync_state').select('*');
     if (error) throw error;
     return (data ?? []) as SyncState[];
+  }
+
+  async getAllFtp(): Promise<FtpRecord[]> {
+    const { data, error } = await supabase.from('ftp').select('*');
+    if (error) throw error;
+    return (data ?? []) as FtpRecord[];
   }
 }

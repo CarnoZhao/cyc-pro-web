@@ -54,6 +54,38 @@ export function getProspectiveWeekRange(): { monday: string; sunday: string } {
 }
 
 /**
+ * 将 D1-D7 格式映射到前瞻周实际日期
+ */
+export function mapDayCodeToDate(
+  dayCode: string,
+  prospectiveMonday: string,
+): string {
+  const match = dayCode.match(/^D(\d)$/i);
+  if (!match) {
+    // 不是 D1-D7 格式，返回原值（可能是已有的日期格式）
+    return dayCode;
+  }
+
+  const dayOffset = parseInt(match[1], 10) - 1; // D1 -> 0, D2 -> 1, ...
+  if (dayOffset < 0 || dayOffset > 6) {
+    return dayCode; // 超出范围
+  }
+
+  // 解析前瞻周周一
+  const [y, m, d] = prospectiveMonday.split('-').map(Number);
+  const mondayDate = new Date(y, m - 1, d);
+
+  // 计算目标日期
+  const targetDate = new Date(mondayDate);
+  targetDate.setDate(mondayDate.getDate() + dayOffset);
+
+  const resultY = targetDate.getFullYear();
+  const resultM = String(targetDate.getMonth() + 1).padStart(2, '0');
+  const resultD = String(targetDate.getDate()).padStart(2, '0');
+  return `${resultY}-${resultM}-${resultD}`;
+}
+
+/**
  * 校正日期到前瞻周范围内
  * 如果日期超出前瞻周范围，将其映射到最接近的有效日期
  */
@@ -117,7 +149,10 @@ function parseStructuredJsonReport(report: string): any[] | null {
 /**
  * 从结构化 JSON 的 table section 中提取训练建议
  */
-function extractFromJsonTable(section: { heading?: string; data?: { columns?: string[]; rows?: any[][] } }): WorkoutSuggestion[] {
+function extractFromJsonTable(
+  section: { heading?: string; data?: { columns?: string[]; rows?: any[][] } },
+  prospectiveMonday?: string,
+): WorkoutSuggestion[] {
   if (!section.data?.rows) return [];
 
   const suggestions: WorkoutSuggestion[] = [];
@@ -132,14 +167,22 @@ function extractFromJsonTable(section: { heading?: string; data?: { columns?: st
 
     // 解析日期
     let date = '';
-    const dateCell = String(row[0]);
-    const dateMatch = dateCell.match(/(\d{1,2})\/(\d{1,2})/);
-    if (dateMatch) {
-      const month = parseInt(dateMatch[1], 10);
-      const day = parseInt(dateMatch[2], 10);
-      date = `${currentYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const dateCell = String(row[0]).trim();
+
+    // 优先检查 D1-D7 格式
+    const dayCodeMatch = dateCell.match(/^D(\d)$/i);
+    if (dayCodeMatch && prospectiveMonday) {
+      date = mapDayCodeToDate(dateCell, prospectiveMonday);
     } else {
-      continue;
+      // 尝试解析 MM/DD 格式
+      const dateMatch = dateCell.match(/(\d{1,2})\/(\d{1,2})/);
+      if (dateMatch) {
+        const month = parseInt(dateMatch[1], 10);
+        const day = parseInt(dateMatch[2], 10);
+        date = `${currentYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      } else {
+        continue;
+      }
     }
 
     // 解析类型
@@ -301,7 +344,11 @@ function parseWorkoutType(str: string): 'intensity' | 'recovery' | 'LSD' | null 
  * 从 Markdown 表格行解析训练建议
  * 支持多种列顺序，通过列名识别
  */
-function parseTableRow(row: string, year: number = new Date().getFullYear()): WorkoutSuggestion | null {
+function parseTableRow(
+  row: string,
+  year: number = new Date().getFullYear(),
+  prospectiveMonday?: string,
+): WorkoutSuggestion | null {
   const cells = row.split('|').map(c => c.trim()).filter(Boolean);
   if (cells.length < 2) return null;
 
@@ -314,33 +361,39 @@ function parseTableRow(row: string, year: number = new Date().getFullYear()): Wo
   // 跳过表头行
   if (dateCell.includes('日期') || dateCell.toLowerCase().includes('date')) return null;
 
-  // 解析日期 - 支持多种格式
-  let dateMatch = dateCell.match(/(\d{1,2})\/(\d{1,2})/);
-  if (!dateMatch) {
-    // 尝试 YYYY-MM-DD 格式
-    dateMatch = dateCell.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (dateMatch) {
-      const y = parseInt(dateMatch[1], 10);
-      const m = parseInt(dateMatch[2], 10);
-      const d = parseInt(dateMatch[3], 10);
-      const date = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      // 继续处理其他列
-      return parseTableRowCells(cells.slice(1), date, year);
+  // 解析日期 - 优先检查 D1-D7 格式
+  let date = '';
+  const dayCodeMatch = dateCell.match(/^D(\d)$/i);
+  if (dayCodeMatch && prospectiveMonday) {
+    date = mapDayCodeToDate(dateCell, prospectiveMonday);
+  } else {
+    // 尝试解析其他日期格式
+    let dateMatch = dateCell.match(/(\d{1,2})\/(\d{1,2})/);
+    if (!dateMatch) {
+      // 尝试 YYYY-MM-DD 格式
+      dateMatch = dateCell.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (dateMatch) {
+        const y = parseInt(dateMatch[1], 10);
+        const m = parseInt(dateMatch[2], 10);
+        const d = parseInt(dateMatch[3], 10);
+        date = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        return parseTableRowCells(cells.slice(1), date, year);
+      }
+      // 尝试 MM-DD 格式
+      dateMatch = dateCell.match(/(\d{1,2})-(\d{1,2})/);
+      if (dateMatch) {
+        const m = parseInt(dateMatch[1], 10);
+        const d = parseInt(dateMatch[2], 10);
+        date = `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        return parseTableRowCells(cells.slice(1), date, year);
+      }
+      return null;
     }
-    // 尝试 MM-DD 格式
-    dateMatch = dateCell.match(/(\d{1,2})-(\d{1,2})/);
-    if (dateMatch) {
-      const m = parseInt(dateMatch[1], 10);
-      const d = parseInt(dateMatch[2], 10);
-      const date = `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      return parseTableRowCells(cells.slice(1), date, year);
-    }
-    return null;
-  }
 
-  const month = parseInt(dateMatch[1], 10);
-  const day = parseInt(dateMatch[2], 10);
-  const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const month = parseInt(dateMatch[1], 10);
+    const day = parseInt(dateMatch[2], 10);
+    date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
 
   return parseTableRowCells(cells.slice(1), date, year);
 }
@@ -461,7 +514,7 @@ export function parseWorkoutSuggestionsFromReport(
   const suggestions: WorkoutSuggestion[] = [];
   const currentYear = new Date().getFullYear();
 
-  // 获取前瞻周范围（用于日期校正）
+  // 获取前瞻周范围（用于 D1-D7 映射和日期校正）
   const prospectiveWeek = correctDates ? getProspectiveWeekRange() : null;
 
   // 首先尝试解析 JSON 结构化格式
@@ -469,18 +522,12 @@ export function parseWorkoutSuggestionsFromReport(
   if (jsonSections) {
     for (const section of jsonSections) {
       if (section.type === 'table' && section.heading?.includes('前瞻周')) {
-        const extracted = extractFromJsonTable(section);
+        const extracted = extractFromJsonTable(section, prospectiveWeek?.monday);
         suggestions.push(...extracted);
       }
     }
-    // 如果从 JSON 中提取到了建议，校正日期后返回
+    // 如果从 JSON 中提取到了建议，返回（日期已在 extractFromJsonTable 中处理）
     if (suggestions.length > 0) {
-      if (prospectiveWeek) {
-        return suggestions.map(s => ({
-          ...s,
-          date: correctDateToProspectiveWeek(s.date, prospectiveWeek.monday, prospectiveWeek.sunday),
-        }));
-      }
       return suggestions;
     }
   }
@@ -528,7 +575,7 @@ export function parseWorkoutSuggestionsFromReport(
         continue;
       }
 
-      const suggestion = parseTableRow(trimmed, currentYear);
+      const suggestion = parseTableRow(trimmed, currentYear, prospectiveWeek?.monday);
       if (suggestion) {
         suggestions.push(suggestion);
       }

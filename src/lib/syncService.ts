@@ -146,12 +146,12 @@ export async function runIncrementalSync(
     }
 
     // 检测被删除的 workout：获取本地 DB 中该日期范围的所有 workout
-    // 对比 remote IDs，删除本地有但 remote 没有的记录（仅针对有 external_id 的 workout）
+    // 对比 remote IDs，删除本地有但 remote 没有的记录
     const { getWorkoutsFromDB } = await import('./db');
     const localWorkouts = await getWorkoutsFromDB(incrementalStartStr, futureStr);
-    const remoteIds = new Set(workouts.map(w => w.id));
+    const remoteIds = new Set(workouts.map((w: any) => w.id));
     const toDelete = localWorkouts
-      .filter(w => w.external_id && !remoteIds.has(w.id))
+      .filter(w => !remoteIds.has(w.id))
       .map(w => w.id);
 
     if (toDelete.length > 0) {
@@ -262,12 +262,12 @@ export async function runFullSync(
     }
 
     // 检测被删除的 workout：获取本地 DB 中该日期范围的所有 workout
-    // 对比 remote IDs，删除本地有但 remote 没有的记录（仅针对有 external_id 的 workout）
+    // 对比 remote IDs，删除本地有但 remote 没有的记录
     const { getWorkoutsFromDB } = await import('./db');
     const localWorkouts = await getWorkoutsFromDB(oldest, futureStr);
     const remoteIds = new Set(workouts.map((w: any) => w.id));
     const toDelete = localWorkouts
-      .filter(w => w.external_id && !remoteIds.has(w.id))
+      .filter(w => !remoteIds.has(w.id))
       .map(w => w.id);
 
     if (toDelete.length > 0) {

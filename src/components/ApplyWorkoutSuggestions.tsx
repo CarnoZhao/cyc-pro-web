@@ -12,6 +12,7 @@ interface ApplyWorkoutSuggestionsProps {
   reportContent: string;
   onApply: (workouts: PlannedWorkout[]) => Promise<void>;
   onClose: () => void;
+  onNavigate?: () => void;
 }
 
 const WORKOUT_TYPE_ICONS: Record<string, React.ReactNode> = {
@@ -30,6 +31,7 @@ export default function ApplyWorkoutSuggestions({
   reportContent,
   onApply,
   onClose,
+  onNavigate,
 }: ApplyWorkoutSuggestionsProps) {
   const [suggestions, setSuggestions] = useState<WorkoutSuggestion[]>([]);
   const [workouts, setWorkouts] = useState<PlannedWorkout[]>([]);
@@ -68,6 +70,7 @@ export default function ApplyWorkoutSuggestions({
     try {
       await onApply(workouts);
       onClose();
+      onNavigate?.();
     } catch (error) {
       console.error('应用训练建议失败:', error);
       alert('应用失败，请重试');

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useSyncExternalStore, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Sparkles, Loader2, Trash2, FileText, RefreshCw } from 'lucide-react';
 import { getAiReports, deleteAiReport, invalidateAiReportsCache, getAllDailyContexts, deleteDailyContext, saveAiReport, updateAiReportReply, type AiReport } from '../lib/db';
 import { aiReportStore, REPORT_TYPE_LABELS, REPORT_TYPE_EMOJIS, rebuildPrompt, composeTaskPrompt } from '../lib/aiReportStore';
@@ -10,7 +10,7 @@ import MarkdownContent from '../components/MarkdownContent';
 import StructuredReportView from '../components/StructuredReportView';
 import DetailDrawer from '../components/DetailDrawer';
 import ApplyWorkoutSuggestions from '../components/ApplyWorkoutSuggestions';
-import { syncWorkoutsToDB } from '../lib/db';
+import { syncWorkoutsToDB, deleteWorkoutsFromDB } from '../lib/db';
 import { bulkUpsertWorkouts, fetchPlannedWorkouts, generateExternalId } from '../lib/intervals';
 import { loadApiConfig } from '../lib/config';
 import type { DailyContext, PlannedWorkout } from '../types/intervals';
@@ -39,6 +39,7 @@ function formatTimeAgo(dateStr: string): string {
 type SubTab = 'reports' | 'context';
 
 export default function AiReports() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab: SubTab = searchParams.get('tab') === 'context' ? 'context' : 'reports';
   const highlightDate = searchParams.get('date');
@@ -238,6 +239,11 @@ export default function AiReports() {
         const futureStr = futureDate.toISOString().split('T')[0];
 
         const freshWorkouts = await fetchPlannedWorkouts(config.athleteId, config.apiKey, pastStr, futureStr);
+
+        // 删除本地创建的workouts（id不同），用intervals.icu返回的替换
+        const localIds = workoutsWithExternalId.map(w => w.id);
+        await deleteWorkoutsFromDB(localIds);
+
         await syncWorkoutsToDB(freshWorkouts);
       } catch (error) {
         console.warn('同步到 intervals.icu 失败:', error);
@@ -606,6 +612,7 @@ export default function AiReports() {
           reportContent={activeReport.reply}
           onApply={handleApplyWorkoutSuggestions}
           onClose={() => setShowApplySuggestions(false)}
+          onNavigate={() => navigate('/plan')}
         />
       )}
     </div>

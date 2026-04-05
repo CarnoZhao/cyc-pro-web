@@ -7,27 +7,19 @@ import type {
   AnalysisMeta,
 } from '../types/structuredReport';
 import { Calendar } from 'lucide-react';
-import { getProspectiveWeekRange, mapDayCodeToDate } from '../lib/aiReportParser';
+import { getProspectiveWeekRange, formatDayCodeForDisplay } from '../lib/aiReportParser';
 
-// 获取前瞻周范围（模块级别缓存）
+// 获取前瞻周范围
 const prospectiveWeek = getProspectiveWeekRange();
 
 /**
- * 将文本中的 D1-D7 映射为实际日期
- * 支持多种格式：
- * - D1 → 4/7 (一)
- * - D1-D3 → 4/7-4/9 (一-三)
- * - D1、D3、D5 → 4/7、4/9、4/11 (一、三、五)
+ * 替换文本中的 {{Dx}} 为显示格式
+ * @param text 原始文本
+ * @param inTable 是否在表格中（显示格式不同）
  */
-function mapDayCodesInText(text: string): string {
-  // 匹配 D1, D2, ..., D7
-  return text.replace(/D(\d)(?![-\d])/gi, (match) => {
-    const actualDate = mapDayCodeToDate(match, prospectiveWeek.monday);
-    const [y, m, d] = actualDate.split('-').map(Number);
-    const date = new Date(y, m - 1, d);
-    const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
-    const weekday = weekdays[date.getDay()];
-    return `${m}/${d} (${weekday})`;
+function formatDayCodesInText(text: string, inTable: boolean = false): string {
+  return text.replace(/\{\{D(\d)\}\}/gi, (match) => {
+    return formatDayCodeForDisplay(match, prospectiveWeek.monday, inTable);
   });
 }
 
@@ -60,8 +52,8 @@ const TREND_ICONS: Record<string, string> = {
 
 /** 渲染行内加粗文本 */
 function RichText({ text }: { text: string }) {
-  // 先映射 D1-D7 为实际日期
-  const mappedText = mapDayCodesInText(text);
+  // 正文中的 {{Dx}} 替换为 月/日
+  const mappedText = formatDayCodesInText(text, false);
 
   const parts = mappedText.split(/(\*\*.*?\*\*)/g);
   return (
@@ -105,7 +97,7 @@ function AnalysisMetaBanner({ meta }: { meta: AnalysisMeta }) {
           {meta.limitations.map((limitation, index) => (
             <li key={index} className="flex items-start gap-1.5">
               <span className="text-orange-400 mt-px shrink-0">⚠</span>
-              <span>{mapDayCodesInText(limitation)}</span>
+              <span>{formatDayCodesInText(limitation, false)}</span>
             </li>
           ))}
         </ul>
@@ -161,30 +153,26 @@ function MetricsCard({ items }: { items: MetricItem[] }) {
 }
 
 /** 数据表格 */
-function DataTable({ data }: { data: { columns: string[]; rows: (string | number)[][] } }) {
-  // 获取前瞻周范围用于日期映射
-  const prospectiveWeek = getProspectiveWeekRange();
-
-  // 检测日期列索引（通常是第一列或列名包含"日期"）
+function DataTable({
+  data,
+  isInProspectiveWeek,
+}: {
+  data: { columns: string[]; rows: (string | number)[][] };
+  isInProspectiveWeek: boolean;
+}) {
+  // 检测日期列索引
   const dateColumnIndex = data.columns.findIndex(col =>
     String(col).includes('日期') || String(col).toLowerCase().includes('date')
   );
 
-  // 格式化日期显示：将D1-D7映射为 "MM/DD (周x)"
+  // 格式化单元格
   const formatCell = (cell: string | number, colIndex: number): string | number => {
     if (typeof cell !== 'string') return cell;
 
-    // 如果是日期列且值为D1-D7格式
+    // 日期列：在前瞻周表格中显示 "月/日 (周几)"，否则显示 "月/日"
     if (colIndex === dateColumnIndex || colIndex === 0) {
-      const dayCodeMatch = cell.match(/^D(\d)$/i);
-      if (dayCodeMatch) {
-        const actualDate = mapDayCodeToDate(cell, prospectiveWeek.monday);
-        // 解析日期
-        const [y, m, d] = actualDate.split('-').map(Number);
-        const date = new Date(y, m - 1, d);
-        const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
-        const weekday = weekdays[date.getDay()];
-        return `${m}/${d} (${weekday})`;
+      if (/^\{\{D\d\}\}$/i.test(cell)) {
+        return formatDayCodeForDisplay(cell, prospectiveWeek.monday, isInProspectiveWeek);
       }
     }
 
@@ -324,7 +312,7 @@ function SectionView({
     <div>
       <SectionHeading heading={section.heading} action={headingAction} />
       {section.type === 'metrics_card' && <MetricsCard items={section.items} />}
-      {section.type === 'table' && <DataTable data={section.data} />}
+      {section.type === 'table' && <DataTable data={section.data} isInProspectiveWeek={isProspectiveWeek} />}
       {section.type === 'tree' && <TreeView nodes={section.nodes} />}
       {section.type === 'text' && (
         <p className="my-1.5 text-sm text-gray-700 dark:text-gray-300 leading-relaxed">
@@ -353,7 +341,7 @@ export default function StructuredReportView({
       <div className="mb-3">
         <h2 className="text-base font-bold text-gray-900 dark:text-white">{report.title}</h2>
         {report.subtitle && (
-          <p className="text-xs text-gray-400 mt-0.5">{mapDayCodesInText(report.subtitle)}</p>
+          <p className="text-xs text-gray-400 mt-0.5">{formatDayCodesInText(report.subtitle, false)}</p>
         )}
       </div>
 
@@ -366,7 +354,7 @@ export default function StructuredReportView({
               className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-800 text-xs text-gray-700 dark:text-gray-300"
             >
               <span>{item.emoji}</span>
-              <span>{mapDayCodesInText(item.text)}</span>
+              <span>{formatDayCodesInText(item.text, false)}</span>
             </span>
           ))}
         </div>

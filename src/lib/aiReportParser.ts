@@ -54,21 +54,21 @@ export function getProspectiveWeekRange(): { monday: string; sunday: string } {
 }
 
 /**
- * 将 D1-D7 格式映射到前瞻周实际日期
+ * 将 {{D1}}-{{D7}} 格式映射到前瞻周实际日期
  */
 export function mapDayCodeToDate(
   dayCode: string,
   prospectiveMonday: string,
 ): string {
-  const match = dayCode.match(/^D(\d)$/i);
+  const match = dayCode.match(/^\{\{D(\d)\}\}$/i);
   if (!match) {
-    // 不是 D1-D7 格式，返回原值（可能是已有的日期格式）
+    // 不是 {{Dx}} 格式，返回原值
     return dayCode;
   }
 
   const dayOffset = parseInt(match[1], 10) - 1; // D1 -> 0, D2 -> 1, ...
   if (dayOffset < 0 || dayOffset > 6) {
-    return dayCode; // 超出范围
+    return dayCode;
   }
 
   // 解析前瞻周周一
@@ -83,6 +83,35 @@ export function mapDayCodeToDate(
   const resultM = String(targetDate.getMonth() + 1).padStart(2, '0');
   const resultD = String(targetDate.getDate()).padStart(2, '0');
   return `${resultY}-${resultM}-${resultD}`;
+}
+
+/**
+ * 将 {{Dx}} 映射为显示格式
+ * @param inTable 是否在前瞻周训练建议表格中
+ */
+export function formatDayCodeForDisplay(
+  dayCode: string,
+  prospectiveMonday: string,
+  inTable: boolean = false,
+): string {
+  const match = dayCode.match(/^\{\{D(\d)\}\}$/i);
+  if (!match) {
+    return dayCode;
+  }
+
+  const actualDate = mapDayCodeToDate(dayCode, prospectiveMonday);
+  const [y, m, d] = actualDate.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+
+  if (inTable) {
+    // 表格中显示：月/日 (周几)
+    const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+    const weekday = weekdays[date.getDay()];
+    return `${m}/${d} (${weekday})`;
+  } else {
+    // 正文显示：月/日
+    return `${m}/${d}`;
+  }
 }
 
 /**
@@ -158,19 +187,17 @@ function extractFromJsonTable(
   const suggestions: WorkoutSuggestion[] = [];
   const currentYear = new Date().getFullYear();
 
-  // 检测列顺序（支持新旧格式）
   const columns = section.data.columns || [];
   const hasTssColumn = columns.some(c => String(c).includes('TSS') || String(c).includes('tss'));
 
   for (const row of section.data.rows) {
     if (!row || row.length < 2) continue;
 
-    // 解析日期
     let date = '';
     const dateCell = String(row[0]).trim();
 
-    // 优先检查 D1-D7 格式
-    const dayCodeMatch = dateCell.match(/^D(\d)$/i);
+    // 检查 {{Dx}} 格式
+    const dayCodeMatch = dateCell.match(/^\{\{D(\d)\}\}$/i);
     if (dayCodeMatch && prospectiveMonday) {
       date = mapDayCodeToDate(dateCell, prospectiveMonday);
     } else {
@@ -361,9 +388,9 @@ function parseTableRow(
   // 跳过表头行
   if (dateCell.includes('日期') || dateCell.toLowerCase().includes('date')) return null;
 
-  // 解析日期 - 优先检查 D1-D7 格式
   let date = '';
-  const dayCodeMatch = dateCell.match(/^D(\d)$/i);
+  // 检查 {{Dx}} 格式
+  const dayCodeMatch = dateCell.match(/^\{\{D(\d)\}\}$/i);
   if (dayCodeMatch && prospectiveMonday) {
     date = mapDayCodeToDate(dateCell, prospectiveMonday);
   } else {
@@ -582,10 +609,9 @@ export function parseWorkoutSuggestionsFromReport(
       continue;
     }
 
-    // 列表格式：- D1 强度课：间歇功率 320W × 5 组 × 4min
+    // 列表格式：- {{D1}} 强度课：间歇功率 320W × 5 组 × 4min
     // 或：- 04/07 (一) 强度课：间歇功率 320W × 5 组 × 4min
-    // 或：- 04/07 强度课：间歇功率 320W × 5 组 × 4min
-    const listMatchD = trimmed.match(/^[-*]\s*(D\d)(?:\s*\([^)]+\))?\s*[:：]?\s*(强度|间歇|恢复|LSD|耐力)/i);
+    const listMatchD = trimmed.match(/^[-*]\s*(\{\{D\d\}\})(?:\s*\([^)]+\))?\s*[:：]?\s*(强度|间歇|恢复|LSD|耐力)/i);
     const listMatchDate = trimmed.match(/^[-*]\s*(\d{1,2}\/\d{1,2})(?:\s*\([^)]+\))?\s*[:：]?\s*(强度|间歇|恢复|LSD|耐力)/);
 
     if (listMatchD || listMatchDate) {
@@ -634,9 +660,9 @@ export function parseWorkoutSuggestionsFromReport(
     }
 
     // 行内日期+训练类型格式（无表格符号）
-    // 如：D1 强度课 间歇功率 320W × 5 组 × 4min
+    // 如：{{D1}} 强度课 间歇功率 320W × 5 组 × 4min
     // 或：04/07 强度课 间歇功率 320W × 5 组 × 4min
-    const inlineMatchD = trimmed.match(/^(D\d)\s+(强度|间歇|恢复|LSD|耐力)/i);
+    const inlineMatchD = trimmed.match(/^(\{\{D\d\}\})\s+(强度|间歇|恢复|LSD|耐力)/i);
     const inlineMatchDate = trimmed.match(/^(\d{1,2}\/\d{1,2})\s+(强度|间歇|恢复|LSD|耐力)/);
 
     if (inlineMatchD || inlineMatchDate) {

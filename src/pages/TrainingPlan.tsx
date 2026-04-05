@@ -1,12 +1,16 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sparkles, Check, X } from 'lucide-react';
-import { getWorkoutsFromDB, getActivitiesFromDB } from '../lib/db';
+import { Sparkles, Check, X, Plus } from 'lucide-react';
+import { getWorkoutsFromDB, getActivitiesFromDB, getWellnessFromDB } from '../lib/db';
 import { aiReportStore, generateReportId } from '../lib/aiReportStore';
 import { buildFourWeekTrainingTable } from '../lib/trainingTableBuilder';
 import { ensureWeekPhases, setWeekPhase, PHASE_LABELS, PHASE_COLORS, type WeekPhase } from '../lib/weekPhaseService';
+import { syncWorkoutsToDB } from '../lib/db';
+import { bulkUpsertWorkouts, generateExternalId } from '../lib/intervals';
+import { loadApiConfig } from '../lib/config';
 import type { PlannedWorkout, ActivityDBRecord } from '../types/intervals';
 import ActivityDetailModal from '../components/ActivityDetailModal';
+import WorkoutEditorModal from '../components/WorkoutEditorModal';
 
 const PHASE_ORDER: WeekPhase[] = ['build1', 'build2', 'build3', 'recovery'];
 
@@ -84,23 +88,107 @@ export default function TrainingPlan() {
   // 弹窗状态
   const [modalActivity, setModalActivity] = useState<ActivityDBRecord | null>(null);
   const [modalWorkout, setModalWorkout] = useState<PlannedWorkout | null>(null);
+  const [editingWorkout, setEditingWorkout] = useState<PlannedWorkout | null>(null);
+  const [ftp, setFtp] = useState<number>(280);
+
+  // 加载 FTP
+  useEffect(() => {
+    const loadFtp = async () => {
+      const today = new Date().toISOString().split('T')[0];
+      const wellness = await getWellnessFromDB(today, today);
+      if (wellness[0]?.eftp) {
+        setFtp(wellness[0].eftp);
+      }
+    };
+    loadFtp();
+  }, []);
 
   const openWorkoutModal = (workout: PlannedWorkout) => {
     const paired = workout.paired_activity_id
       ? activities.find(a => a.id === workout.paired_activity_id) ?? null
       : null;
-    setModalActivity(paired);
-    setModalWorkout(workout);
+    const isPast = workout.start_date_local.slice(0, 10) < todayStr;
+
+    // 未来的未完成 workout 打开编辑器
+    if (!isPast && !paired) {
+      setEditingWorkout(workout);
+      setModalActivity(null);
+      setModalWorkout(null);
+    } else {
+      setModalActivity(paired);
+      setModalWorkout(workout);
+      setEditingWorkout(null);
+    }
   };
 
   const openActivityModal = (activity: ActivityDBRecord) => {
     setModalActivity(activity);
     setModalWorkout(null);
+    setEditingWorkout(null);
   };
 
   const closeModal = () => {
     setModalActivity(null);
     setModalWorkout(null);
+    setEditingWorkout(null);
+  };
+
+  // 保存 workout（新建或编辑）
+  const handleSaveWorkout = async (workout: PlannedWorkout) => {
+    // 生成 external_id 用于同步
+    const workoutWithExternalId: PlannedWorkout = {
+      ...workout,
+      external_id: workout.external_id || generateExternalId(),
+    };
+
+    // 保存到本地数据库
+    await syncWorkoutsToDB([workoutWithExternalId]);
+
+    // 更新本地状态
+    setWorkouts(prev => {
+      const exists = prev.find(w => w.id === workoutWithExternalId.id);
+      if (exists) {
+        return prev.map(w => w.id === workoutWithExternalId.id ? workoutWithExternalId : w);
+      }
+      return [...prev, workoutWithExternalId];
+    });
+
+    // 异步同步到 intervals.icu
+    const config = loadApiConfig();
+    if (config.athleteId && config.apiKey) {
+      try {
+        await bulkUpsertWorkouts(config.athleteId, config.apiKey, [{
+          name: workoutWithExternalId.name,
+          description: workoutWithExternalId.description || '',
+          type: 'Ride',
+          category: 'WORKOUT',
+          start_date_local: workoutWithExternalId.start_date_local,
+          external_id: workoutWithExternalId.external_id!,
+        }]);
+      } catch (error) {
+        console.warn('同步到 intervals.icu 失败:', error);
+      }
+    }
+  };
+
+  // 删除 workout
+  const handleDeleteWorkout = async (id: string) => {
+    // 从本地状态移除
+    setWorkouts(prev => prev.filter(w => w.id !== id));
+    closeModal();
+  };
+
+  // 创建新 workout
+  const handleCreateWorkout = (date: string) => {
+    // 创建一个临时的 workout 对象，用于传递日期
+    setEditingWorkout({
+      id: `new_${Date.now()}`,
+      start_date_local: date,
+      name: '',
+      icu_training_load: null,
+      moving_time: null,
+      description: null,
+    });
   };
 
   // 数据加载（db.ts 层有内存缓存，切 tab 时不会重复请求数据库）
@@ -440,12 +528,24 @@ export default function TrainingPlan() {
                           )}
 
                           {/* 日期数字 */}
-                          <div className={`flex-shrink-0 text-[10px] text-right ${
+                          <div className={`flex-shrink-0 flex justify-between items-center text-[10px] ${
                             isToday ? 'text-blue-500 font-bold'
                               : isPast ? 'text-gray-300 dark:text-gray-600'
                               : 'text-gray-400 dark:text-gray-500'
                           }`}>
-                            {dayNum}
+                            <span>{dayNum}</span>
+                            {/* 未来日期显示新建按钮 */}
+                            {!isPast && primaryItems.length === 0 && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleCreateWorkout(dateStr);
+                                }}
+                                className="w-4 h-4 flex items-center justify-center rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 dark:text-gray-500"
+                              >
+                                <Plus size={10} />
+                              </button>
+                            )}
                           </div>
 
                           {/* 主卡片：占满剩余空间 */}
@@ -520,6 +620,18 @@ export default function TrainingPlan() {
         activity={modalActivity}
         workout={modalWorkout}
         onClose={closeModal}
+      />
+    )}
+
+    {/* Workout 编辑弹窗 */}
+    {editingWorkout && (
+      <WorkoutEditorModal
+        workout={editingWorkout}
+        isOpen={true}
+        onClose={closeModal}
+        onSave={handleSaveWorkout}
+        onDelete={handleDeleteWorkout}
+        ftp={ftp}
       />
     )}
     </>

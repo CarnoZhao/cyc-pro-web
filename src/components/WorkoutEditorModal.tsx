@@ -73,7 +73,7 @@ export default function WorkoutEditorModal({
 
   // 初始化表单
   useEffect(() => {
-    if (workout) {
+    if (workout && !workout.id.startsWith('new_')) {
       const rawType = workout.workout_type || 'intensity';
       // 'endurance' 也视为 LSD
       const type: WorkoutType = rawType === 'endurance' ? 'LSD' : rawType as WorkoutType;
@@ -95,7 +95,9 @@ export default function WorkoutEditorModal({
       // 新建模式
       setWorkoutType('intensity');
       setName('');
-      setDate(new Date().toISOString().split('T')[0]);
+      // 如果是新建模式且有日期，使用传入的日期
+      const initialDate = workout?.start_date_local?.split('T')[0] || new Date().toISOString().split('T')[0];
+      setDate(initialDate);
       setIntervalPower(Math.round(ftp * 1.1));
       setNumRepeats(5);
       setIntervalDuration(4);
@@ -144,8 +146,12 @@ export default function WorkoutEditorModal({
   const handleSave = () => {
     if (!preview || !date) return;
 
+    // 如果是新建模式，生成新的 id
+    const isNew = !workout || workout.id.startsWith('new_');
+    const workoutId = isNew ? `workout_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` : workout.id;
+
     const newWorkout: PlannedWorkout = {
-      id: workout?.id || `new_${Date.now()}`,
+      id: workoutId,
       start_date_local: date,
       name,
       moving_time: preview.moving_time,
@@ -190,7 +196,7 @@ export default function WorkoutEditorModal({
 
         <div className="px-5 pb-24 pt-4 overflow-y-auto flex-1">
           <h3 className="text-base font-bold text-gray-900 dark:text-white mb-4">
-            {workout ? `编辑训练 · ${date}` : '新建训练'}
+            {!workout || workout.id.startsWith('new_') ? '新建训练' : `编辑训练 · ${date}`}
           </h3>
 
           {/* 日期选择 */}

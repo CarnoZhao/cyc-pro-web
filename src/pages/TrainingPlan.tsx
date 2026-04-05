@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sparkles, Check, X, Plus } from 'lucide-react';
-import { getWorkoutsFromDB, getActivitiesFromDB, getStoredFtp } from '../lib/db';
+import { getWorkoutsFromDB, getActivitiesFromDB, getStoredFtp, deleteWorkoutsFromDB } from '../lib/db';
 import { aiReportStore, generateReportId } from '../lib/aiReportStore';
 import { buildFourWeekTrainingTable } from '../lib/trainingTableBuilder';
 import { ensureWeekPhases, setWeekPhase, PHASE_LABELS, PHASE_COLORS, type WeekPhase } from '../lib/weekPhaseService';
@@ -179,9 +179,25 @@ export default function TrainingPlan() {
 
   // 删除 workout
   const handleDeleteWorkout = async (id: string) => {
+    const workout = workouts.find(w => w.id === id);
+    if (!workout) return;
+
     // 从本地状态移除
     setWorkouts(prev => prev.filter(w => w.id !== id));
     closeModal();
+
+    // 从本地数据库删除
+    await deleteWorkoutsFromDB([id]);
+
+    // 如果有 external_id，同步删除到 intervals.icu
+    const config = loadApiConfig();
+    if (workout.external_id && config.athleteId && config.apiKey) {
+      try {
+        await bulkDeleteWorkouts(config.athleteId, config.apiKey, [workout.external_id]);
+      } catch (error) {
+        console.warn('从 intervals.icu 删除失败:', error);
+      }
+    }
   };
 
   // 创建新 workout

@@ -1,3 +1,4 @@
+import { parseWorkoutDescription } from './trainingTableBuilder';
 import type { DailyContext, WellnessDBRecord, ActivityDBRecord, PlannedWorkout } from '../types/intervals';
 import {
   getDailyContext,
@@ -142,15 +143,16 @@ function buildPlanCompliance(
 function buildUpcomingPlan(workouts: PlannedWorkout[]): string {
   if (workouts.length === 0) return '';
 
-  const header = '日期 | 计划名 | 计划时长 | 计划TSS | 描述';
+  const header = '日期 | 计划名 | 计划时长 | 计划TSS | 结构';
   const rows = workouts.map(w => {
     const planDate = w.start_date_local?.split('T')[0] ?? '-';
+    const structure = parseWorkoutDescription(w.description).slice(0, 40);
     return [
       planDate,
       (w.name || '-').slice(0, 20),
       formatDuration(w.moving_time),
       fmt(w.icu_training_load),
-      (w.description || '-').slice(0, 30),
+      structure || '-',
     ].join(' | ');
   });
 

@@ -255,7 +255,7 @@ export function buildFourWeekTrainingTable(
 
     const phaseTag = weekPhases?.get(week.monday);
     const phaseLabel = phaseTag ? ` [${PHASE_LABEL_MAP[phaseTag] ?? phaseTag}]` : '';
-    const header = `### ${week.label} (${week.monday} ~ ${week.sunday})${phaseLabel}`;
+    const header = `### ${week.label} (周一~周日: ${week.monday} ~ ${week.sunday})${phaseLabel}`;
     if (dayLines.length === 0) {
       sections.push(header + '\n  (\u65e0\u8bad\u7ec3/\u6d3b\u52a8)');
     } else {
@@ -269,7 +269,7 @@ export function buildFourWeekTrainingTable(
   const nextSunday = getSundayOfWeek(nextMonday);
   const nextPhaseTag = weekPhases?.get(nextMonday);
   const nextPhaseLabel = nextPhaseTag ? ` [${PHASE_LABEL_MAP[nextPhaseTag] ?? nextPhaseTag}]` : '';
-  sections.push(`### 前瞻周 (${nextMonday} ~ ${nextSunday})${nextPhaseLabel}\n  (请在下方建议中给出该周的训练安排建议)`);
+  sections.push(`### 前瞻周 (周一~周日: ${nextMonday} ~ ${nextSunday})${nextPhaseLabel}\n  (请在下方建议中给出该周的训练安排建议)`);
 
   return '## \u56db\u5468\u8bad\u7ec3\u8868\n\n' + sections.join('\n\n');
 }

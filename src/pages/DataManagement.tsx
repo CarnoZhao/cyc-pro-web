@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Save, Database, Sparkles, Settings, X, HardDrive, Cloud } from 'lucide-react';
+import { Save, Database, Sparkles, HardDrive, Cloud, Code } from 'lucide-react';
 import { loadApiConfig, saveApiConfig, type ApiConfig } from '../lib/config';
 import { loadLlmConfig, saveLlmConfig, type LlmConfig } from '../lib/llmConfig';
 import { runFullSync } from '../lib/syncService';
@@ -11,7 +11,6 @@ export default function DataManagement() {
   const [llmConfig, setLlmConfig] = useState<LlmConfig>(loadLlmConfig());
   const [isLlmSaving, setIsLlmSaving] = useState(false);
   const [llmSaveStatus, setLlmSaveStatus] = useState('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string>('');
@@ -279,6 +278,31 @@ export default function DataManagement() {
         </div>
 
         <div className="space-y-4">
+          {/* 开发模式开关 */}
+          <label
+            className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-colors ${
+              llmConfig.devMode
+                ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20'
+                : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Code size={18} className={llmConfig.devMode ? 'text-amber-500' : 'text-gray-400'} />
+              <div>
+                <div className="text-sm font-semibold text-gray-900 dark:text-white">开发模式</div>
+                <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  开启后直接 echo，无视 LLM URL/Key 配置
+                </div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={llmConfig.devMode}
+              onChange={(e) => setLlmConfig({ ...llmConfig, devMode: e.target.checked })}
+              className="w-5 h-5 accent-amber-500"
+            />
+          </label>
+
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               API URL
@@ -287,8 +311,9 @@ export default function DataManagement() {
               type="text"
               value={llmConfig.url}
               onChange={(e) => setLlmConfig({ ...llmConfig, url: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#2a2b35] text-gray-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm"
-              placeholder="https://api.openai.com/v1/chat/completions"
+              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#2a2b35] text-gray-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+              placeholder="https://api.openai.com/v1"
+              disabled={llmConfig.devMode}
             />
           </div>
 
@@ -300,8 +325,9 @@ export default function DataManagement() {
               type="password"
               value={llmConfig.apiKey}
               onChange={(e) => setLlmConfig({ ...llmConfig, apiKey: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#2a2b35] text-gray-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm"
+              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#2a2b35] text-gray-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               placeholder="sk-..."
+              disabled={llmConfig.devMode}
             />
           </div>
 
@@ -313,28 +339,79 @@ export default function DataManagement() {
               type="text"
               value={llmConfig.model}
               onChange={(e) => setLlmConfig({ ...llmConfig, model: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#2a2b35] text-gray-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm"
+              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#2a2b35] text-gray-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               placeholder="gpt-4o"
+              disabled={llmConfig.devMode}
             />
           </div>
 
-          <div className="flex gap-2">
-            <button
-              onClick={handleSaveLlmConfig}
-              disabled={isLlmSaving}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
-            >
-              <Save size={18} />
-              {isLlmSaving ? '保存中...' : '保存 AI 配置'}
-            </button>
-            <button
-              onClick={() => setShowAdvanced(true)}
-              className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-lg font-medium transition-colors text-sm"
-            >
-              <Settings size={16} />
-              高级
-            </button>
+          {/* 渲染模式选择 */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              AI 报告生成模式
+            </label>
+            <div className="space-y-2">
+              <label
+                className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
+                  llmConfig.renderMode === 'markdown'
+                    ? 'border-purple-300 dark:border-purple-700 bg-purple-50 dark:bg-purple-900/20'
+                    : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="renderMode"
+                  value="markdown"
+                  checked={llmConfig.renderMode === 'markdown'}
+                  onChange={() => setLlmConfig({ ...llmConfig, renderMode: 'markdown' })}
+                  className="mt-0.5 accent-purple-600"
+                />
+                <div>
+                  <div className="text-sm font-semibold text-gray-900 dark:text-white">Markdown 模式</div>
+                  <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                    LLM 输出 Markdown 格式，前端解析为 HTML。兼容性好，格式灵活。
+                  </div>
+                </div>
+              </label>
+
+              <label
+                className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
+                  llmConfig.renderMode === 'structured'
+                    ? 'border-purple-300 dark:border-purple-700 bg-purple-50 dark:bg-purple-900/20'
+                    : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="renderMode"
+                  value="structured"
+                  checked={llmConfig.renderMode === 'structured'}
+                  onChange={() => setLlmConfig({ ...llmConfig, renderMode: 'structured' })}
+                  className="mt-0.5 accent-purple-600"
+                />
+                <div>
+                  <div className="text-sm font-semibold text-gray-900 dark:text-white">
+                    结构化 JSON 模式
+                    <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-medium">
+                      实验性
+                    </span>
+                  </div>
+                  <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                    LLM 输出结构化 JSON，Token 更高效，样式更美观可控。
+                  </div>
+                </div>
+              </label>
+            </div>
           </div>
+
+          <button
+            onClick={handleSaveLlmConfig}
+            disabled={isLlmSaving}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
+          >
+            <Save size={18} />
+            {isLlmSaving ? '保存中...' : '保存 AI 配置'}
+          </button>
 
           {llmSaveStatus && (
             <div className={`text-sm text-center py-2 px-3 rounded-lg ${
@@ -347,105 +424,6 @@ export default function DataManagement() {
           )}
         </div>
       </div>
-
-      {/* 高级配置弹窗 */}
-      {showAdvanced && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center" onClick={() => setShowAdvanced(false)}>
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
-          <div
-            className="relative w-full max-w-lg bg-white dark:bg-[#1f2028] rounded-t-3xl shadow-2xl max-h-[70vh] flex flex-col overflow-hidden"
-            onClick={e => e.stopPropagation()}
-          >
-            {/* 顶部 */}
-            <div className="flex-shrink-0 relative flex justify-center pt-3 pb-1">
-              <div className="w-10 h-1 rounded-full bg-gray-200 dark:bg-gray-700" />
-              <button
-                onClick={() => setShowAdvanced(false)}
-                className="absolute right-4 top-2 w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-500 dark:text-gray-400"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="px-5 pb-24 pt-2 overflow-y-auto">
-              <div className="flex items-center gap-2 mb-4">
-                <Settings size={18} className="text-gray-500" />
-                <h3 className="text-base font-bold text-gray-900 dark:text-white">高级配置</h3>
-              </div>
-
-              {/* LLM 生成逻辑 */}
-              <div className="mb-6">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  AI 报告生成模式
-                </label>
-                <div className="space-y-2">
-                  <label
-                    className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
-                      llmConfig.renderMode === 'markdown'
-                        ? 'border-purple-300 dark:border-purple-700 bg-purple-50 dark:bg-purple-900/20'
-                        : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="renderMode"
-                      value="markdown"
-                      checked={llmConfig.renderMode === 'markdown'}
-                      onChange={() => setLlmConfig({ ...llmConfig, renderMode: 'markdown' })}
-                      className="mt-0.5 accent-purple-600"
-                    />
-                    <div>
-                      <div className="text-sm font-semibold text-gray-900 dark:text-white">Markdown 模式</div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                        LLM 输出 Markdown 格式，前端解析为 HTML。兼容性好，格式灵活，适合大多数模型。
-                      </div>
-                    </div>
-                  </label>
-
-                  <label
-                    className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
-                      llmConfig.renderMode === 'structured'
-                        ? 'border-purple-300 dark:border-purple-700 bg-purple-50 dark:bg-purple-900/20'
-                        : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="renderMode"
-                      value="structured"
-                      checked={llmConfig.renderMode === 'structured'}
-                      onChange={() => setLlmConfig({ ...llmConfig, renderMode: 'structured' })}
-                      className="mt-0.5 accent-purple-600"
-                    />
-                    <div>
-                      <div className="text-sm font-semibold text-gray-900 dark:text-white">
-                        结构化 JSON 模式
-                        <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-medium">
-                          实验性
-                        </span>
-                      </div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                        LLM 输出结构化 JSON，前端用模板渲染。Token 更高效，样式更美观可控，但需要模型支持 JSON 输出。
-                      </div>
-                    </div>
-                  </label>
-                </div>
-              </div>
-
-              <button
-                onClick={() => {
-                  handleSaveLlmConfig();
-                  setShowAdvanced(false);
-                }}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium transition-colors"
-              >
-                <Save size={18} />
-                保存并关闭
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* 全量同步卡片 */}
       <div className="bg-white dark:bg-[#1f2028] rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-[#2e303a] mb-6">

@@ -40,9 +40,12 @@ export interface ChatSession {
   createdAt: number;
 }
 
-/** 判断是否为开发模式：LLM 配置为空或仍为占位符时启用 echo */
+/** 判断是否为开发模式：显式开启 devMode 或配置不完整时启用 echo */
 function isDevMode(): boolean {
   const config = loadLlmConfig();
+  // 显式开启开发模式
+  if (config.devMode) return true;
+  // 配置不完整时自动进入开发模式
   return !config.url || !config.apiKey || !config.model || config.apiKey === 'sk-placeholder-key';
 }
 

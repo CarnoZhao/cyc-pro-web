@@ -7,6 +7,13 @@ const PHASE_LABEL_MAP: Record<string, string> = {
   recovery: '恢复',
 };
 
+const PHASE_DEFINITION: Record<string, string> = {
+  build1: '基础强度周：第1周，强度递增起点，间歇强度适中',
+  build2: '递增强度周：第2周，强度较上周提升10-15%',
+  build3: '峰值强度周：第3周，强度达到周期峰值',
+  recovery: '恢复周：第4周，低强度恢复，为下一周期做准备',
+};
+
 export function parseWorkoutDescription(description: string | null): string {
   if (!description || !description.trim()) return '';
   const lines = description.split('\n');
@@ -271,5 +278,18 @@ export function buildFourWeekTrainingTable(
   const nextPhaseLabel = nextPhaseTag ? ` [${PHASE_LABEL_MAP[nextPhaseTag] ?? nextPhaseTag}]` : '';
   sections.push(`### 前瞻周 (周一~周日: ${nextMonday} ~ ${nextSunday})${nextPhaseLabel}\n  (请在下方建议中给出该周的训练安排建议)`);
 
-  return '## \u56db\u5468\u8bad\u7ec3\u8868\n\n' + sections.join('\n\n');
+  // Build phase definitions section
+  let phaseDefSection = '';
+  if (weekPhases && weekPhases.size > 0) {
+    const usedPhases = new Set<string>();
+    for (const [, phase] of weekPhases) usedPhases.add(phase);
+    const defs = Array.from(usedPhases)
+      .filter(p => PHASE_DEFINITION[p])
+      .map(p => `- ${PHASE_LABEL_MAP[p]}：${PHASE_DEFINITION[p]}`);
+    if (defs.length > 0) {
+      phaseDefSection = '## 周期阶段定义\n' + defs.join('\n') + '\n\n';
+    }
+  }
+
+  return '## 四周训练表\n\n' + phaseDefSection + sections.join('\n\n');
 }

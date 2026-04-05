@@ -1,6 +1,6 @@
 import { createSession, sendMessage, SYSTEM_PROMPTS } from './llm';
 import { loadLlmConfig, type RenderMode } from './llmConfig';
-import { saveAiReport, updateAiReportReply, invalidateAiReportsCache, getAiReports, getActivitiesFromDB, getActivityDetailFromDB, getWorkoutsFromDB, type AiReport } from './db';
+import { saveAiReport, updateAiReportReply, invalidateAiReportsCache, getAiReports, getActivitiesFromDB, getActivityDetailFromDB, getWorkoutsFromDB, getWellnessFromDB, type AiReport } from './db';
 import type { ActivityDBRecord } from '../types/intervals';
 import { buildFourWeekTrainingTable } from './trainingTableBuilder';
 import { getAllWeekPhases } from './weekPhaseService';
@@ -295,6 +295,11 @@ async function rebuildActivityReportPrompt(bindingKey: string): Promise<{ prompt
 
   const context = await getOrGenerateActivityContext(actWithIntervals.start_date_local);
 
+  // 获取活动当天的 wellness 数据（用于体重）
+  const actDate = act.start_date_local.split('T')[0];
+  const wellnessRecords = await getWellnessFromDB(actDate, actDate);
+  const actDayWellness = wellnessRecords.find(w => w.id === actDate);
+
   // 构建 overallMetrics
   const lines: string[] = [];
   lines.push(`活动名称: ${act.name}`);
@@ -320,6 +325,7 @@ async function rebuildActivityReportPrompt(bindingKey: string): Promise<{ prompt
   if (act.total_elevation_gain != null) lines.push(`爬升: ${Math.round(act.total_elevation_gain)}m`);
   if (act.icu_ctl != null) lines.push(`当日CTL: ${act.icu_ctl.toFixed(1)}`);
   if (act.icu_atl != null) lines.push(`当日ATL: ${act.icu_atl.toFixed(1)}`);
+  if (actDayWellness?.weight != null) lines.push(`当日体重: ${actDayWellness.weight.toFixed(1)}kg`);
   lines.push(`场地: ${act.trainer ? '室内' : '户外'}`);
   if (act.icu_max_wbal_depletion != null) {
     const wbalVal = act.icu_max_wbal_depletion > 1000 ? act.icu_max_wbal_depletion / 1000 : act.icu_max_wbal_depletion;
@@ -484,10 +490,42 @@ async function rebuildPlanAdvicePrompt(_bindingKey: string): Promise<{ prompt: s
   ]);
 
   const trainingTable = buildFourWeekTrainingTable(workouts, activities, weekPhases);
+
+  // 计算历史训练规律（近 4 周）
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const weekStats: string[] = [];
+  for (let i = 4; i >= 1; i--) {
+    const weekStart = new Date(today);
+    weekStart.setDate(weekStart.getDate() - i * 7 - (weekStart.getDay() === 0 ? 6 : weekStart.getDay() - 1));
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekEnd.getDate() + 6);
+    const weekStartStr = weekStart.toISOString().split('T')[0];
+    const weekEndStr = weekEnd.toISOString().split('T')[0];
+
+    const weekActs = activities.filter(a => {
+      const d = a.start_date_local.split('T')[0];
+      return d >= weekStartStr && d <= weekEndStr;
+    });
+
+    const totalTss = weekActs.reduce((sum, a) => sum + (a.icu_training_load || 0), 0);
+    const intensityCount = weekActs.filter(a => a.icu_intensity && a.icu_intensity >= 0.85).length;
+    const longRideCount = weekActs.filter(a => a.moving_time && a.moving_time >= 7200).length;
+    const trainDays = new Set(weekActs.map(a => a.start_date_local.split('T')[0])).size;
+
+    weekStats.push(
+      `${i}周前：${trainDays}天训练 | 总TSS ${Math.round(totalTss)} | 强度课 ${intensityCount}次 | 长骑 ${longRideCount}次`
+    );
+  }
+
+  const historySection = `## 历史训练规律（近4周回顾）\n${weekStats.join('\n')}\n`;
+
   const taskPrompt = [
     trainingTable,
     '',
-    '请根据以上背景信息和四周训练表，完成以下分析：',
+    historySection,
+    '',
+    '请根据以上背景信息、四周训练表和历史训练规律，完成以下分析：',
     '1. 评估过去已完成/未完成的训练执行情况，分析训练负荷趋势和恢复情况。',
     '2. 评估当前已安排但尚未完成的训练是否合适，是否需要根据近期状态进行调整。',
     '3. 如果四周训练表中最后一周的训练安排不完整（如只安排了部分天数），请补充该周剩余天数的训练建议。',

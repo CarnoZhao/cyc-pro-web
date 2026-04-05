@@ -217,14 +217,17 @@ export default function AiReports() {
     const config = loadApiConfig();
     if (config.athleteId && config.apiKey) {
       try {
-        await bulkUpsertWorkouts(config.athleteId, config.apiKey, workoutsWithExternalId.map(w => ({
-          name: w.name,
-          description: w.description || '',
-          type: 'Ride',
-          category: 'WORKOUT',
-          start_date_local: w.start_date_local,
-          external_id: w.external_id!,
-        })));
+        await bulkUpsertWorkouts(config.athleteId, config.apiKey, workoutsWithExternalId.map(w => {
+          const dateStr = w.start_date_local.includes('T') ? w.start_date_local : w.start_date_local + 'T00:00:00';
+          return {
+            name: w.name,
+            description: w.description || '',
+            type: 'Ride',
+            category: 'WORKOUT',
+            start_date_local: dateStr,
+            external_id: w.external_id!,
+          };
+        }));
       } catch (error) {
         console.warn('同步到 intervals.icu 失败:', error);
       }

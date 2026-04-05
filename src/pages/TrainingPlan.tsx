@@ -91,6 +91,12 @@ export default function TrainingPlan() {
   const [editingWorkout, setEditingWorkout] = useState<PlannedWorkout | null>(null);
   const [ftp, setFtp] = useState<number>(280);
 
+  // 长按拖动状态
+  const [draggingWorkout, setDraggingWorkout] = useState<PlannedWorkout | null>(null);
+  const [dragStartDate, setDragStartDate] = useState<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
   // 加载 FTP
   useEffect(() => {
     const loadFtp = async () => {
@@ -157,12 +163,15 @@ export default function TrainingPlan() {
     const config = loadApiConfig();
     if (config.athleteId && config.apiKey) {
       try {
+        const dateStr = workoutWithExternalId.start_date_local.includes('T')
+          ? workoutWithExternalId.start_date_local
+          : workoutWithExternalId.start_date_local + 'T00:00:00';
         await bulkUpsertWorkouts(config.athleteId, config.apiKey, [{
           name: workoutWithExternalId.name,
           description: workoutWithExternalId.description || '',
           type: 'Ride',
           category: 'WORKOUT',
-          start_date_local: workoutWithExternalId.start_date_local,
+          start_date_local: dateStr,
           external_id: workoutWithExternalId.external_id!,
         }]);
       } catch (error) {
@@ -189,6 +198,77 @@ export default function TrainingPlan() {
       moving_time: null,
       description: null,
     });
+  };
+
+  // 长按拖动：移动 workout 日期
+  const handleLongPressStart = (workout: PlannedWorkout, dateStr: string) => {
+    // 只允许拖动未来未完成的 workout
+    const isPast = dateStr < todayStr;
+    const paired = workout.paired_activity_id;
+    if (isPast || paired) return;
+
+    longPressTimerRef.current = window.setTimeout(() => {
+      setDraggingWorkout(workout);
+      setDragStartDate(dateStr);
+      setIsDragging(true);
+      // 长按后震动反馈（如果支持）
+      if (navigator.vibrate) navigator.vibrate(50);
+    }, 500); // 500ms 长按
+  };
+
+  const handleLongPressEnd = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleDragDrop = async (targetDate: string) => {
+    if (!draggingWorkout || dragStartDate === targetDate) {
+      cancelDrag();
+      return;
+    }
+
+    // 更新 workout 日期
+    const updatedWorkout: PlannedWorkout = {
+      ...draggingWorkout,
+      start_date_local: targetDate,
+      // 如果没有 external_id，生成一个用于同步
+      external_id: draggingWorkout.external_id || generateExternalId(),
+    };
+
+    // 保存到本地数据库
+    await syncWorkoutsToDB([updatedWorkout]);
+
+    // 更新本地状态
+    setWorkouts(prev => prev.map(w => w.id === updatedWorkout.id ? updatedWorkout : w));
+
+    // 异步同步到 intervals.icu
+    const config = loadApiConfig();
+    if (config.athleteId && config.apiKey) {
+      try {
+        const dateStr = targetDate.includes('T') ? targetDate : targetDate + 'T00:00:00';
+        await bulkUpsertWorkouts(config.athleteId, config.apiKey, [{
+          name: updatedWorkout.name,
+          description: updatedWorkout.description || '',
+          type: 'Ride',
+          category: 'WORKOUT',
+          start_date_local: dateStr,
+          external_id: updatedWorkout.external_id!,
+        }]);
+      } catch (error) {
+        console.warn('同步到 intervals.icu 失败:', error);
+      }
+    }
+
+    cancelDrag();
+  };
+
+  const cancelDrag = () => {
+    setDraggingWorkout(null);
+    setDragStartDate(null);
+    setIsDragging(false);
+    handleLongPressEnd();
   };
 
   // 数据加载（db.ts 层有内存缓存，切 tab 时不会重复请求数据库）
@@ -503,17 +583,40 @@ export default function TrainingPlan() {
                       const primaryItems = [...dayActivities, ...primaryWorkouts];
                       const hasMissedBadge = missedWorkouts.length > 0;
 
+                      // 拖放状态：当前格子是否是拖放目标
+                      const isDropTarget = isDragging && !isPast && draggingWorkout && dateStr !== dragStartDate;
+                      const isDragSource = isDragging && dragStartDate === dateStr;
+
                       return (
                         <div
                           key={dateStr}
-                          className={`relative rounded-lg p-1 overflow-hidden flex flex-col ${
-                            isToday
+                          className={`relative rounded-lg p-1 overflow-hidden flex flex-col transition-colors ${
+                            isDropTarget
+                              ? 'bg-purple-100 dark:bg-purple-900/40 ring-2 ring-purple-400'
+                              : isDragSource
+                              ? 'bg-purple-200 dark:bg-purple-900/60 opacity-60'
+                              : isToday
                               ? 'bg-blue-50 dark:bg-blue-900/20 ring-1 ring-blue-400/50'
                               : isPast
                               ? 'bg-gray-50/50 dark:bg-[#1a1b22]'
                               : 'bg-gray-50 dark:bg-[#1f2028]'
                           }`}
                           style={{ height: weekRowHeight }}
+                          onTouchEnd={() => {
+                            if (isDropTarget && draggingWorkout) {
+                              handleDragDrop(dateStr);
+                            } else {
+                              cancelDrag();
+                            }
+                          }}
+                          onMouseUp={() => {
+                            if (isDropTarget && draggingWorkout) {
+                              handleDragDrop(dateStr);
+                            }
+                          }}
+                          onClick={() => {
+                            if (isDragging) cancelDrag();
+                          }}
                         >
                           {/* 过去未完成 workout 角标 */}
                           {hasMissedBadge && (
@@ -580,18 +683,56 @@ export default function TrainingPlan() {
                                 const displayTime = pairedActivity?.moving_time ?? workout.moving_time;
                                 const displayTss = pairedActivity?.icu_training_load ?? workout.icu_training_load;
 
+                                // 只有未配对的未来 workout 可以拖动
+                                const canDrag = !pairedActivity && !isPast;
+                                const isBeingDragged = draggingWorkout?.id === workout.id;
+
                                 return (
                                   <div
                                     key={workout.id}
-                                    className={`rounded px-1 py-0.5 cursor-pointer text-[10px] leading-tight overflow-hidden flex flex-col justify-center ${colorClass}`}
+                                    className={`rounded px-1 py-0.5 cursor-pointer text-[10px] leading-tight overflow-hidden flex flex-col justify-center ${
+                                      isBeingDragged
+                                        ? 'opacity-40 ring-2 ring-purple-400'
+                                        : colorClass
+                                    }`}
                                     style={{ flex: '1 1 0%', minHeight: 0 }}
-                                    onClick={() => openWorkoutModal(workout)}
+                                    onClick={() => !isDragging && openWorkoutModal(workout)}
+                                    onTouchStart={() => {
+                                      if (canDrag) {
+                                        handleLongPressStart(workout, dateStr);
+                                      }
+                                    }}
+                                    onTouchEnd={() => {
+                                      handleLongPressEnd();
+                                      // 如果不是拖动状态，触发点击
+                                      if (!isDragging && !isBeingDragged) {
+                                        openWorkoutModal(workout);
+                                      }
+                                    }}
+                                    onTouchMove={() => {
+                                      // 移动时取消长按
+                                      handleLongPressEnd();
+                                    }}
+                                    onMouseDown={() => {
+                                      if (canDrag) {
+                                        handleLongPressStart(workout, dateStr);
+                                      }
+                                    }}
+                                    onMouseUp={() => {
+                                      handleLongPressEnd();
+                                    }}
+                                    onMouseLeave={() => {
+                                      handleLongPressEnd();
+                                    }}
                                   >
                                     <p className="font-semibold line-clamp-2 break-words">{displayName}</p>
                                     <div className="flex flex-col gap-[1px] text-[9px] opacity-80">
                                       {displayTime != null && <span>{formatDuration(displayTime)}</span>}
                                       {displayTss != null && <span>{displayTss}</span>}
                                     </div>
+                                    {canDrag && (
+                                      <span className="text-[8px] opacity-50 mt-0.5">长按可移动</span>
+                                    )}
                                   </div>
                                 );
                               })}

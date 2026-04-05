@@ -40,7 +40,7 @@ export default function WorkoutEditorModal({
   const [date, setDate] = useState('');
 
   // 强度课参数
-  const [intervalPower, setIntervalPower] = useState(Math.round(ftp * 1.1));
+  const [intervalPower, setIntervalPower] = useState(Math.round(ftp * 1.1 / 5) * 5);
   const [numRepeats, setNumRepeats] = useState(5);
   const [intervalDuration, setIntervalDuration] = useState(4); // 分钟
 
@@ -74,7 +74,24 @@ export default function WorkoutEditorModal({
   // 初始化表单
   useEffect(() => {
     if (workout && !workout.id.startsWith('new_')) {
-      const rawType = workout.workout_type || 'intensity';
+      let rawType = workout.workout_type;
+
+      // 如果没有明确的 workout_type，尝试从名称或描述推断
+      if (!rawType) {
+        const lowerName = (workout.name || '').toLowerCase();
+        const lowerDesc = (workout.description || '').toLowerCase();
+
+        if (lowerName.includes('恢复') || lowerName.includes('recovery') || lowerDesc.includes('z2 恢复') || lowerDesc.includes('recovery')) {
+          rawType = 'recovery';
+        } else if (lowerName.includes('lsd') || lowerName.includes('长距离') || lowerName.includes('耐力') || lowerDesc.includes('lsd') || lowerDesc.includes('户外长距离')) {
+          rawType = 'LSD';
+        } else if (lowerName.includes('间歇') || lowerName.includes('强度') || lowerDesc.match(/\d+x/) || lowerDesc.match(/-\d+m\s+\d+w/i)) {
+          rawType = 'intensity';
+        } else {
+          rawType = 'intensity'; // 默认强度课
+        }
+      }
+
       // 'endurance' 也视为 LSD
       const type: WorkoutType = rawType === 'endurance' ? 'LSD' : rawType as WorkoutType;
       setWorkoutType(type);
@@ -83,13 +100,38 @@ export default function WorkoutEditorModal({
 
       // 尝试从描述中解析强度课参数
       if (type === 'intensity' && workout.description) {
-        const powerMatch = workout.description.match(/(\d+)w/);
+        // 解析格式：Nx 后的第一行 "-4m 320w"
+        const lines = workout.description.split('\n');
+        const repeatIdx = lines.findIndex(l => /^\d+x$/.test(l.trim()));
+        if (repeatIdx >= 0 && repeatIdx + 1 < lines.length) {
+          const intervalLine = lines[repeatIdx + 1];
+          // 匹配 "-4m 320w" 格式
+          const intervalMatch = intervalLine.match(/-(\d+)m\s+(\d+)w/i);
+          if (intervalMatch) {
+            setIntervalDuration(parseInt(intervalMatch[1], 10));
+            setIntervalPower(Math.round(parseInt(intervalMatch[2], 10) / 5) * 5);
+          }
+          // 匹配 "-90s 320w" 格式（秒）
+          const secondsMatch = intervalLine.match(/-(\d+)s\s+(\d+)w/i);
+          if (secondsMatch) {
+            const seconds = parseInt(secondsMatch[1], 10);
+            setIntervalDuration(Math.ceil(seconds / 60));
+            setIntervalPower(Math.round(parseInt(secondsMatch[2], 10) / 5) * 5);
+          }
+        }
+        // 解析组数 Nx
         const repeatsMatch = workout.description.match(/(\d+)x/);
-        const durMatch = workout.description.match(/(\d+)m\s*\d+w/);
-
-        if (powerMatch) setIntervalPower(parseInt(powerMatch[1], 10));
         if (repeatsMatch) setNumRepeats(parseInt(repeatsMatch[1], 10));
-        if (durMatch) setIntervalDuration(parseInt(durMatch[1], 10));
+      }
+      // 解析 LSD 时长
+      if (type === 'LSD' && workout.description) {
+        const lsdMatch = workout.description.match(/-(\d+)h(\d+)min/i);
+        if (lsdMatch) {
+          setLsdDuration(parseInt(lsdMatch[1], 10) + parseInt(lsdMatch[2], 10) / 60);
+        } else {
+          const hourMatch = workout.description.match(/-(\d+)h/i);
+          if (hourMatch) setLsdDuration(parseInt(hourMatch[1], 10));
+        }
       }
     } else {
       // 新建模式
@@ -98,7 +140,7 @@ export default function WorkoutEditorModal({
       // 如果是新建模式且有日期，使用传入的日期
       const initialDate = workout?.start_date_local?.split('T')[0] || new Date().toISOString().split('T')[0];
       setDate(initialDate);
-      setIntervalPower(Math.round(ftp * 1.1));
+      setIntervalPower(Math.round(ftp * 1.1 / 5) * 5);
       setNumRepeats(5);
       setIntervalDuration(4);
       setLsdDuration(3);
@@ -247,16 +289,16 @@ export default function WorkoutEditorModal({
                 </label>
                 <input
                   type="range"
-                  min={Math.round(ftp * 0.9)}
-                  max={Math.round(ftp * 1.5)}
+                  min={Math.round(ftp * 0.9 / 5) * 5}
+                  max={Math.round(ftp * 1.5 / 5) * 5}
                   step={5}
                   value={intervalPower}
                   onChange={(e) => setIntervalPower(parseInt(e.target.value, 10))}
                   className="w-full accent-purple-500"
                 />
                 <div className="flex justify-between text-xs text-gray-500 mt-1">
-                  <span>{Math.round(ftp * 0.9)}W</span>
-                  <span>{Math.round(ftp * 1.5)}W</span>
+                  <span>{Math.round(ftp * 0.9 / 5) * 5}W</span>
+                  <span>{Math.round(ftp * 1.5 / 5) * 5}W</span>
                 </div>
               </div>
 
@@ -281,7 +323,7 @@ export default function WorkoutEditorModal({
                 <input
                   type="range"
                   min={1}
-                  max={10}
+                  max={30}
                   value={intervalDuration}
                   onChange={(e) => setIntervalDuration(parseInt(e.target.value, 10))}
                   className="w-full accent-purple-500"

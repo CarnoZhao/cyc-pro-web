@@ -17,6 +17,89 @@ export interface WorkoutSuggestion {
 }
 
 /**
+ * 计算前瞻周日期范围
+ * 返回 { monday, sunday } 格式为 YYYY-MM-DD
+ */
+export function getProspectiveWeekRange(): { monday: string; sunday: string } {
+  const now = new Date();
+  // 获取 UTC+8 时间
+  const utc8 = new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60 * 1000);
+  const today = new Date(utc8.getFullYear(), utc8.getMonth(), utc8.getDate());
+
+  // 获取本周一
+  const dow = today.getDay(); // 0=Sun
+  const diffToMonday = dow === 0 ? -6 : 1 - dow;
+  const thisMonday = new Date(today);
+  thisMonday.setDate(today.getDate() + diffToMonday);
+
+  // 下周一（前瞻周开始）
+  const nextMonday = new Date(thisMonday);
+  nextMonday.setDate(thisMonday.getDate() + 7);
+
+  // 下周日（前瞻周结束）
+  const nextSunday = new Date(nextMonday);
+  nextSunday.setDate(nextMonday.getDate() + 6);
+
+  const formatDate = (d: Date) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  return {
+    monday: formatDate(nextMonday),
+    sunday: formatDate(nextSunday),
+  };
+}
+
+/**
+ * 校正日期到前瞻周范围内
+ * 如果日期超出前瞻周范围，将其映射到最接近的有效日期
+ */
+export function correctDateToProspectiveWeek(
+  date: string,
+  prospectiveMonday: string,
+  prospectiveSunday: string,
+): string {
+  if (date >= prospectiveMonday && date <= prospectiveSunday) {
+    return date; // 日期正确，无需校正
+  }
+
+  // 解析日期
+  const [y, m, d] = date.split('-').map(Number);
+  const parsedDate = new Date(y, m - 1, d);
+
+  // 解析前瞻周范围
+  const [my, mm, md] = prospectiveMonday.split('-').map(Number);
+  const mondayDate = new Date(my, mm - 1, md);
+  const [sy, sm, sd] = prospectiveSunday.split('-').map(Number);
+  const sundayDate = new Date(sy, sm - 1, sd);
+
+  // 计算原始日期是周几（0=周日, 1=周一...）
+  const dayOfWeek = parsedDate.getDay();
+  // 调整：周日算作第7天
+  const adjustedDayOfWeek = dayOfWeek === 0 ? 7 : dayOfWeek;
+
+  // 计算正确的日期：前瞻周周一 + (周几 - 1)
+  const correctedDate = new Date(mondayDate);
+  correctedDate.setDate(mondayDate.getDate() + adjustedDayOfWeek - 1);
+
+  // 确保在范围内
+  if (correctedDate < mondayDate) {
+    return prospectiveMonday;
+  }
+  if (correctedDate > sundayDate) {
+    return prospectiveSunday;
+  }
+
+  const resultY = correctedDate.getFullYear();
+  const resultM = String(correctedDate.getMonth() + 1).padStart(2, '0');
+  const resultD = String(correctedDate.getDate()).padStart(2, '0');
+  return `${resultY}-${resultM}-${resultD}`;
+}
+
+/**
  * 尝试解析 JSON 格式的结构化报告
  */
 function parseStructuredJsonReport(report: string): any[] | null {
@@ -368,10 +451,18 @@ function parseTableRowCells(
 /**
  * 从文本中解析训练建议
  * 支持 JSON 结构化格式、Markdown 表格格式和列表格式
+ * @param report 报告文本
+ * @param correctDates 是否校正日期到前瞻周范围（默认 true）
  */
-export function parseWorkoutSuggestionsFromReport(report: string): WorkoutSuggestion[] {
+export function parseWorkoutSuggestionsFromReport(
+  report: string,
+  correctDates: boolean = true,
+): WorkoutSuggestion[] {
   const suggestions: WorkoutSuggestion[] = [];
   const currentYear = new Date().getFullYear();
+
+  // 获取前瞻周范围（用于日期校正）
+  const prospectiveWeek = correctDates ? getProspectiveWeekRange() : null;
 
   // 首先尝试解析 JSON 结构化格式
   const jsonSections = parseStructuredJsonReport(report);
@@ -382,8 +473,14 @@ export function parseWorkoutSuggestionsFromReport(report: string): WorkoutSugges
         suggestions.push(...extracted);
       }
     }
-    // 如果从 JSON 中提取到了建议，直接返回
+    // 如果从 JSON 中提取到了建议，校正日期后返回
     if (suggestions.length > 0) {
+      if (prospectiveWeek) {
+        return suggestions.map(s => ({
+          ...s,
+          date: correctDateToProspectiveWeek(s.date, prospectiveWeek.monday, prospectiveWeek.sunday),
+        }));
+      }
       return suggestions;
     }
   }
@@ -506,6 +603,14 @@ export function parseWorkoutSuggestionsFromReport(report: string): WorkoutSugges
         }
       }
     }
+  }
+
+  // 校正日期到前瞻周范围
+  if (prospectiveWeek && suggestions.length > 0) {
+    return suggestions.map(s => ({
+      ...s,
+      date: correctDateToProspectiveWeek(s.date, prospectiveWeek.monday, prospectiveWeek.sunday),
+    }));
   }
 
   return suggestions;

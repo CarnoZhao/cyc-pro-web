@@ -6,6 +6,7 @@ import type {
   RatingItem,
   AnalysisMeta,
 } from '../types/structuredReport';
+import { Calendar } from 'lucide-react';
 
 const STATUS_COLORS: Record<string, string> = {
   good: 'text-green-600 dark:text-green-400',
@@ -88,11 +89,18 @@ function AnalysisMetaBanner({ meta }: { meta: AnalysisMeta }) {
 }
 
 /** 章节标题 */
-function SectionHeading({ heading }: { heading: string }) {
+function SectionHeading({
+  heading,
+  action,
+}: {
+  heading: string;
+  action?: React.ReactNode;
+}) {
   return (
     <div className="mt-4 mb-2">
-      <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-purple-50 dark:bg-purple-900/20 border-l-3 border-purple-500">
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-purple-50 dark:bg-purple-900/20 border-l-3 border-purple-500">
         <span className="text-[15px] font-bold text-gray-800 dark:text-gray-100">{heading}</span>
+        {action}
       </div>
     </div>
   );
@@ -237,10 +245,29 @@ function SimpleList({ items }: { items: string[] }) {
 }
 
 /** 渲染单个章节 */
-function SectionView({ section }: { section: ReportSection }) {
+function SectionView({
+  section,
+  onApplySuggestions,
+}: {
+  section: ReportSection;
+  onApplySuggestions?: () => void;
+}) {
+  const isProspectiveWeek = section.heading?.includes('前瞻周');
+
+  // 前瞻周章节旁边添加"应用训练建议"按钮
+  const headingAction = isProspectiveWeek && onApplySuggestions ? (
+    <button
+      onClick={onApplySuggestions}
+      className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-white bg-purple-600 hover:bg-purple-700 rounded-md transition-colors"
+    >
+      <Calendar size={12} />
+      应用
+    </button>
+  ) : undefined;
+
   return (
     <div>
-      <SectionHeading heading={section.heading} />
+      <SectionHeading heading={section.heading} action={headingAction} />
       {section.type === 'metrics_card' && <MetricsCard items={section.items} />}
       {section.type === 'table' && <DataTable data={section.data} />}
       {section.type === 'tree' && <TreeView nodes={section.nodes} />}
@@ -256,7 +283,15 @@ function SectionView({ section }: { section: ReportSection }) {
 }
 
 /** 结构化报告渲染组件 */
-export default function StructuredReportView({ report, className = '' }: { report: StructuredReport; className?: string }) {
+export default function StructuredReportView({
+  report,
+  className = '',
+  onApplySuggestions,
+}: {
+  report: StructuredReport;
+  className?: string;
+  onApplySuggestions?: () => void;
+}) {
   return (
     <div className={`text-sm ${className}`}>
       {/* 标题 */}
@@ -287,7 +322,7 @@ export default function StructuredReportView({ report, className = '' }: { repor
 
       {/* 章节 */}
       {report.sections.map((section, index) => (
-        <SectionView key={index} section={section} />
+        <SectionView key={index} section={section} onApplySuggestions={onApplySuggestions} />
       ))}
 
       {/* 教练点评 */}

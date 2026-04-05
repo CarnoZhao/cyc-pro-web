@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useSyncExternalStore, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Sparkles, Loader2, Trash2, FileText, RefreshCw, Calendar } from 'lucide-react';
+import { Sparkles, Loader2, Trash2, FileText, RefreshCw } from 'lucide-react';
 import { getAiReports, deleteAiReport, invalidateAiReportsCache, getAllDailyContexts, deleteDailyContext, saveAiReport, updateAiReportReply, type AiReport } from '../lib/db';
 import { aiReportStore, REPORT_TYPE_LABELS, REPORT_TYPE_EMOJIS, rebuildPrompt, composeTaskPrompt } from '../lib/aiReportStore';
 import { getOrGenerateDailyContext } from '../lib/contextService';
@@ -16,10 +16,10 @@ import { loadApiConfig } from '../lib/config';
 import type { DailyContext, PlannedWorkout } from '../types/intervals';
 
 /** 智能渲染报告内容：自动检测 JSON 结构化报告或 Markdown */
-function ReportContent({ reply }: { reply: string }) {
+function ReportContent({ reply, onApplySuggestions }: { reply: string; onApplySuggestions?: () => void }) {
   const structuredReport = parseStructuredReport(reply);
   if (structuredReport) {
-    return <StructuredReportView report={structuredReport} />;
+    return <StructuredReportView report={structuredReport} onApplySuggestions={onApplySuggestions} />;
   }
   return <MarkdownContent content={reply} />;
 }
@@ -487,23 +487,16 @@ export default function AiReports() {
                   <span className="text-xs text-gray-400">{activeReport.error_message}</span>
                 </div>
               ) : activeReport.reply ? (
-                <ReportContent reply={activeReport.reply} />
+                <ReportContent
+                  reply={activeReport.reply}
+                  onApplySuggestions={activeReport.type === 'plan_advice' ? () => setShowApplySuggestions(true) : undefined}
+                />
               ) : (
                 <div className="text-center py-16 text-gray-400 text-sm">暂无内容</div>
               )}
 
               {activeReport.status !== 'generating' && (
                 <div className="mt-6 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2">
-                  {/* 计划评价报告：应用训练建议 */}
-                  {activeReport.type === 'plan_advice' && activeReport.reply && (
-                    <button
-                      onClick={() => setShowApplySuggestions(true)}
-                      className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors text-sm"
-                    >
-                      <Calendar size={16} />
-                      应用训练建议
-                    </button>
-                  )}
                   <button
                     onClick={handleRegenerate}
                     disabled={isRegenerating}

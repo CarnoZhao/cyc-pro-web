@@ -9,6 +9,28 @@ import type {
 import { Calendar } from 'lucide-react';
 import { getProspectiveWeekRange, mapDayCodeToDate } from '../lib/aiReportParser';
 
+// 获取前瞻周范围（模块级别缓存）
+const prospectiveWeek = getProspectiveWeekRange();
+
+/**
+ * 将文本中的 D1-D7 映射为实际日期
+ * 支持多种格式：
+ * - D1 → 4/7 (一)
+ * - D1-D3 → 4/7-4/9 (一-三)
+ * - D1、D3、D5 → 4/7、4/9、4/11 (一、三、五)
+ */
+function mapDayCodesInText(text: string): string {
+  // 匹配 D1, D2, ..., D7
+  return text.replace(/D(\d)(?![-\d])/gi, (match) => {
+    const actualDate = mapDayCodeToDate(match, prospectiveWeek.monday);
+    const [y, m, d] = actualDate.split('-').map(Number);
+    const date = new Date(y, m - 1, d);
+    const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+    const weekday = weekdays[date.getDay()];
+    return `${m}/${d} (${weekday})`;
+  });
+}
+
 const STATUS_COLORS: Record<string, string> = {
   good: 'text-green-600 dark:text-green-400',
   normal: 'text-yellow-600 dark:text-yellow-400',
@@ -38,7 +60,10 @@ const TREND_ICONS: Record<string, string> = {
 
 /** 渲染行内加粗文本 */
 function RichText({ text }: { text: string }) {
-  const parts = text.split(/(\*\*.*?\*\*)/g);
+  // 先映射 D1-D7 为实际日期
+  const mappedText = mapDayCodesInText(text);
+
+  const parts = mappedText.split(/(\*\*.*?\*\*)/g);
   return (
     <>
       {parts.map((part, index) => {
@@ -80,7 +105,7 @@ function AnalysisMetaBanner({ meta }: { meta: AnalysisMeta }) {
           {meta.limitations.map((limitation, index) => (
             <li key={index} className="flex items-start gap-1.5">
               <span className="text-orange-400 mt-px shrink-0">⚠</span>
-              <span>{limitation}</span>
+              <span>{mapDayCodesInText(limitation)}</span>
             </li>
           ))}
         </ul>
@@ -328,7 +353,7 @@ export default function StructuredReportView({
       <div className="mb-3">
         <h2 className="text-base font-bold text-gray-900 dark:text-white">{report.title}</h2>
         {report.subtitle && (
-          <p className="text-xs text-gray-400 mt-0.5">{report.subtitle}</p>
+          <p className="text-xs text-gray-400 mt-0.5">{mapDayCodesInText(report.subtitle)}</p>
         )}
       </div>
 
@@ -341,7 +366,7 @@ export default function StructuredReportView({
               className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-800 text-xs text-gray-700 dark:text-gray-300"
             >
               <span>{item.emoji}</span>
-              <span>{item.text}</span>
+              <span>{mapDayCodesInText(item.text)}</span>
             </span>
           ))}
         </div>

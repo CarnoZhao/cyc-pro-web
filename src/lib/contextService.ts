@@ -6,6 +6,7 @@ import {
   getWellnessFromDB,
   getActivitiesFromDB,
   getWorkoutsFromDB,
+  getStoredFtp,
 } from './db';
 import { createSession, sendMessage, SYSTEM_PROMPTS, fillPromptTemplate } from './llm';
 
@@ -53,9 +54,12 @@ function buildFitnessStatus(date: string, wellness: WellnessDBRecord | null): st
     ? fmt(wellness.ctl - wellness.atl)
     : '-';
 
+  // 使用存储的 FTP（来自 athlete settings），而非 wellness 中的 eftp
+  const ftp = getStoredFtp();
+
   const lines = [
     `## 当前体能状态 (${date})`,
-    `CTL=${fmt(wellness.ctl)} | ATL=${fmt(wellness.atl)} | TSB=${tsb} | eFTP=${fmt(wellness.eftp)} | W'=${fmt(wellness.w_prime)} | Pmax=${fmt(wellness.p_max)}`,
+    `CTL=${fmt(wellness.ctl)} | ATL=${fmt(wellness.atl)} | TSB=${tsb} | FTP=${ftp}W | W'=${fmt(wellness.w_prime)} | Pmax=${fmt(wellness.p_max)}`,
     `体重=${fmt(wellness.weight, 1)}kg | 静息HR=${fmt(wellness.resting_hr)} | HRV=${fmt(wellness.hrv, 1)} | 睡眠=${formatDuration(wellness.sleep_secs)} | 睡眠HR=${fmt(wellness.avg_sleeping_hr)}`,
   ];
   return lines.join('\n') + '\n';
@@ -64,7 +68,7 @@ function buildFitnessStatus(date: string, wellness: WellnessDBRecord | null): st
 function buildWellnessTrend(records: WellnessDBRecord[]): string {
   if (records.length === 0) return '';
 
-  const header = '日期 | CTL | ATL | 静息HR | HRV | 睡眠h | 睡眠HR | 体重 | eFTP';
+  const header = '日期 | CTL | ATL | 静息HR | HRV | 睡眠h | 睡眠HR | 体重';
   const rows = records.map(w => {
     const sleepHours = w.sleep_secs != null ? (w.sleep_secs / 3600).toFixed(1) : '-';
     return [
@@ -72,7 +76,7 @@ function buildWellnessTrend(records: WellnessDBRecord[]): string {
       fmt(w.ctl), fmt(w.atl),
       fmt(w.resting_hr), fmt(w.hrv, 1),
       sleepHours, fmt(w.avg_sleeping_hr),
-      fmt(w.weight, 1), fmt(w.eftp),
+      fmt(w.weight, 1),
     ].join(' | ');
   });
 

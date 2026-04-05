@@ -11,6 +11,7 @@ import {
   invalidateActivitiesCache,
   invalidateWorkoutsCache,
   invalidateWellnessCache,
+  setStoredFtp,
 } from './db';
 import {
   fetchActivities,
@@ -18,6 +19,7 @@ import {
   fetchActivityDetailBrowser,
   fetchPlannedWorkouts,
   fetchWellnessRange,
+  fetchAthleteSettings,
   loginSession,
 } from './intervals';
 import type { Activity } from '../types/intervals';
@@ -174,6 +176,18 @@ export async function runIncrementalSync(
     console.warn('增量同步 Wellness 失败:', error);
   }
 
+  // 4. 同步 FTP（运动员设置）
+  onProgress?.({ phase: '设置', detail: '获取 FTP 设置...' });
+  try {
+    const settings = await fetchAthleteSettings(athleteId, apiKey);
+    if (settings?.ftp) {
+      setStoredFtp(settings.ftp);
+      onProgress?.({ phase: '设置', detail: `FTP: ${settings.ftp}W` });
+    }
+  } catch (error) {
+    console.warn('获取 FTP 失败:', error);
+  }
+
   // 更新同步时间
   await updateLastSyncTime('incremental');
   onProgress?.({ phase: '完成', detail: '增量同步完成' });
@@ -247,19 +261,6 @@ export async function runFullSync(
       workoutCount = workouts.length;
       onProgress?.({ phase: '训练计划', detail: `已同步 ${workoutCount} 条训练计划` });
     }
-  } catch (error) {
-    console.warn('全量同步训练计划失败:', error);
-    onProgress?.({ phase: '训练计划', detail: `同步失败: ${error}` });
-  }
-  // 2. 全量同步 Workout（oldest ~ 未来 7 天）
-  onProgress?.({ phase: '训练计划', detail: `同步 ${oldest} ~ ${futureStr}...` });
-  try {
-    const workouts = await fetchPlannedWorkouts(athleteId, apiKey, oldest, futureStr);
-    if (workouts.length > 0) {
-      await syncWorkoutsToDB(workouts);
-      workoutCount = workouts.length;
-      onProgress?.({ phase: '训练计划', detail: `已同步 ${workoutCount} 条训练计划` });
-    }
 
     // 检测被删除的 workout：获取本地 DB 中该日期范围的所有 workout
     // 对比 remote IDs，删除本地有但 remote 没有的记录
@@ -292,6 +293,18 @@ export async function runFullSync(
   } catch (error) {
     console.warn('全量同步 Wellness 失败:', error);
     onProgress?.({ phase: 'Wellness', detail: `同步失败: ${error}` });
+  }
+
+  // 4. 同步 FTP（运动员设置）
+  onProgress?.({ phase: '设置', detail: '获取 FTP 设置...' });
+  try {
+    const settings = await fetchAthleteSettings(athleteId, apiKey);
+    if (settings?.ftp) {
+      setStoredFtp(settings.ftp);
+      onProgress?.({ phase: '设置', detail: `FTP: ${settings.ftp}W` });
+    }
+  } catch (error) {
+    console.warn('获取 FTP 失败:', error);
   }
 
   // 更新同步时间

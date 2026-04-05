@@ -565,5 +565,37 @@ export async function saveDailyContext(context: DailyContext): Promise<boolean> 
   }
 }
 
+// ============================================================
+// Athlete Settings（FTP 等运动员设置）
+// ============================================================
+
+const FTP_STORAGE_KEY = 'athlete_ftp';
+
+/**
+ * 获取存储的 FTP 值
+ * 优先 localStorage，默认返回 280
+ */
+export function getStoredFtp(): number {
+  try {
+    const stored = localStorage.getItem(FTP_STORAGE_KEY);
+    if (stored) {
+      const ftp = parseInt(stored, 10);
+      if (!isNaN(ftp) && ftp > 0) {
+        return ftp;
+      }
+    }
+  } catch { /* ignore */ }
+  return 280; // 默认值
+}
+
+/**
+ * 存储 FTP 值到 localStorage
+ */
+export function setStoredFtp(ftp: number): void {
+  try {
+    localStorage.setItem(FTP_STORAGE_KEY, String(ftp));
+  } catch { /* ignore */ }
+}
+
 // Re-export storage mode helpers for UI usage
 export { getStorageMode, setStorageMode, type StorageMode } from './dbProvider';

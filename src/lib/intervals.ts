@@ -16,6 +16,64 @@ function getBasicAuthHeaders(apiKey: string): HeadersInit {
 }
 
 /**
+ * 运动员设置（包含 FTP）
+ */
+export interface AthleteSettings {
+  ftp: number;
+  wPrime?: number;
+  pMax?: number;
+  weight?: number;
+}
+
+/**
+ * 获取运动员设置（包括 FTP）
+ * 从 /athlete/{id} API 获取 sportSettings 中的 FTP
+ */
+export async function fetchAthleteSettings(
+  athleteId: string,
+  apiKey: string
+): Promise<AthleteSettings | null> {
+  const url = `${BASE_URL}/athlete/${athleteId}`;
+
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: getBasicAuthHeaders(apiKey),
+    });
+
+    if (!response.ok) {
+      console.warn(`获取运动员设置失败: ${response.status}`);
+      return null;
+    }
+
+    const data = await response.json();
+
+    // 从 sportSettings 中获取 Ride 类型的 FTP
+    const rideSettings = data.sportSettings?.find(
+      (s: any) => s.types?.includes('Ride')
+    );
+
+    if (rideSettings) {
+      return {
+        ftp: rideSettings.ftp || 280,
+        wPrime: rideSettings.wPrime,
+        pMax: rideSettings.pMax,
+        weight: data.weight,
+      };
+    }
+
+    // 如果没有找到 Ride 设置，返回默认值
+    return {
+      ftp: 280,
+      weight: data.weight,
+    };
+  } catch (error) {
+    console.warn('获取运动员设置异常:', error);
+    return null;
+  }
+}
+
+/**
  * 获取活动列表
  * 对应 Python 脚本中的 fetch_activities
  * fields 参数可指定返回字段，如 'id' 表示只返回 id 列表，减少数据传输

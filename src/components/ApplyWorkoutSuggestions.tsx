@@ -6,7 +6,7 @@ import {
   suggestionsToPlannedWorkouts,
   type WorkoutSuggestion,
 } from '../lib/aiReportParser';
-import { getWellnessFromDB } from '../lib/db';
+import { getStoredFtp } from '../lib/db';
 
 interface ApplyWorkoutSuggestionsProps {
   reportContent: string;
@@ -41,10 +41,8 @@ export default function ApplyWorkoutSuggestions({
     const parse = async () => {
       setIsLoading(true);
       try {
-        // 获取 FTP
-        const today = new Date().toISOString().split('T')[0];
-        const wellness = await getWellnessFromDB(today, today);
-        const currentFtp = wellness[0]?.eftp || 280;
+        // 获取 FTP（从存储的运动员设置）
+        const currentFtp = getStoredFtp();
 
         // 解析建议
         const parsed = parseWorkoutSuggestionsFromReport(reportContent);

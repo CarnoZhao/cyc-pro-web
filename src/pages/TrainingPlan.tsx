@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sparkles, Check, X, Plus } from 'lucide-react';
-import { getWorkoutsFromDB, getActivitiesFromDB, getWellnessFromDB } from '../lib/db';
+import { getWorkoutsFromDB, getActivitiesFromDB, getStoredFtp } from '../lib/db';
 import { aiReportStore, generateReportId } from '../lib/aiReportStore';
 import { buildFourWeekTrainingTable } from '../lib/trainingTableBuilder';
 import { ensureWeekPhases, setWeekPhase, PHASE_LABELS, PHASE_COLORS, type WeekPhase } from '../lib/weekPhaseService';
@@ -99,14 +99,8 @@ export default function TrainingPlan() {
 
   // 加载 FTP
   useEffect(() => {
-    const loadFtp = async () => {
-      const today = new Date().toISOString().split('T')[0];
-      const wellness = await getWellnessFromDB(today, today);
-      if (wellness[0]?.eftp) {
-        setFtp(wellness[0].eftp);
-      }
-    };
-    loadFtp();
+    const ftp = getStoredFtp();
+    setFtp(ftp);
   }, []);
 
   const openWorkoutModal = (workout: PlannedWorkout) => {

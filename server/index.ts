@@ -12,6 +12,7 @@ import syncStateRouter from './routes/sync-state.js';
 import dailyContextRouter from './routes/daily-context.js';
 import weekPhasesRouter from './routes/week-phases.js';
 import ftpRouter from './routes/ftp.js';
+import workoutCombinationsRouter from './routes/workoutCombinations.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -29,6 +30,7 @@ app.use('/db/sync-state', syncStateRouter);
 app.use('/db/daily-context', dailyContextRouter);
 app.use('/db/week-phases', weekPhasesRouter);
 app.use('/db/ftp', ftpRouter);
+app.use('/db/workout-combinations', workoutCombinationsRouter);
 
 // Health check
 app.get('/db/health', (_req, res) => {

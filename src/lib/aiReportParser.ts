@@ -728,7 +728,7 @@ export async function suggestionToPlannedWorkout(
   if (type === 'intensity') {
     // 如果有目标TSS范围，使用智能模式
     if (targetTssMin && targetTssMax) {
-      result = buildSmartIntensityWorkout({
+      result = await buildSmartIntensityWorkout({
         targetPower: intervalPower || Math.round(actualFtp * 1.1),
         targetTssMin,
         targetTssMax,

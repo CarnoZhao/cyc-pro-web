@@ -160,29 +160,47 @@ export default function WorkoutEditorModal({
 
   // 生成预览
   useEffect(() => {
-    if (workoutType === 'intensity') {
-      if (intensityMode === 'manual') {
-        const config: IntensityWorkoutConfig = {
-          intervalPower,
-          numRepeats,
-          intervalDuration: intervalDuration * 60,
-          ftp,
-        };
-        const result = buildIntensityWorkout(config);
+    const generatePreview = async () => {
+      if (workoutType === 'intensity') {
+        if (intensityMode === 'manual') {
+          const config: IntensityWorkoutConfig = {
+            intervalPower,
+            numRepeats,
+            intervalDuration: intervalDuration * 60,
+            ftp,
+          };
+          const result = buildIntensityWorkout(config);
+          setPreview({
+            description: result.description,
+            moving_time: result.moving_time,
+            estimatedTss: result.estimated_tss || 0,
+          });
+          setName(result.name);
+        } else {
+          // 智能模式
+          const result = await buildSmartIntensityWorkout({
+            targetPower: smartPower,
+            targetTssMin,
+            targetTssMax,
+            ftp,
+          });
+          setPreview({
+            description: result.description,
+            moving_time: result.moving_time,
+            estimatedTss: result.estimated_tss || 0,
+          });
+          setName(result.name);
+        }
+      } else if (workoutType === 'recovery') {
+        const result = buildZ2RecoveryWorkout(ftp, recoveryRepeats);
         setPreview({
           description: result.description,
           moving_time: result.moving_time,
           estimatedTss: result.estimated_tss || 0,
         });
         setName(result.name);
-      } else {
-        // 智能模式
-        const result = buildSmartIntensityWorkout({
-          targetPower: smartPower,
-          targetTssMin,
-          targetTssMax,
-          ftp,
-        });
+      } else if (workoutType === 'LSD') {
+        const result = buildLSDWorkout({ duration: lsdDuration * 3600, ftp });
         setPreview({
           description: result.description,
           moving_time: result.moving_time,
@@ -190,23 +208,9 @@ export default function WorkoutEditorModal({
         });
         setName(result.name);
       }
-    } else if (workoutType === 'recovery') {
-      const result = buildZ2RecoveryWorkout(ftp, recoveryRepeats);
-      setPreview({
-        description: result.description,
-        moving_time: result.moving_time,
-        estimatedTss: result.estimated_tss || 0,
-      });
-      setName(result.name);
-    } else if (workoutType === 'LSD') {
-      const result = buildLSDWorkout({ duration: lsdDuration * 3600, ftp });
-      setPreview({
-        description: result.description,
-        moving_time: result.moving_time,
-        estimatedTss: result.estimated_tss || 0,
-      });
-      setName(result.name);
-    }
+    };
+
+    generatePreview();
   }, [workoutType, intensityMode, intervalPower, numRepeats, intervalDuration, smartPower, targetTssMin, targetTssMax, recoveryRepeats, lsdDuration, ftp]);
 
   const handleSave = () => {

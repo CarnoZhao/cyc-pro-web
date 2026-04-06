@@ -1,6 +1,6 @@
 import type { ActivityDBRecord, PlannedWorkout, WellnessDBRecord, SyncState, DailyContext, FtpRecord } from '../types/intervals';
 import type { AiReport } from './db';
-import type { DbProvider } from './dbProvider';
+import type { DbProvider, WorkoutCombination } from './dbProvider';
 
 const DB_NAME = 'cyc-pro-db';
 const DB_VERSION = 2;
@@ -223,5 +223,18 @@ export class LocalDbProvider implements DbProvider {
 
   async getAllFtp(): Promise<FtpRecord[]> {
     return idbGetAll<FtpRecord>('ftp');
+  }
+
+  // Workout combinations (not supported in IndexedDB mode)
+  async getWorkoutCombinations(): Promise<WorkoutCombination[]> {
+    throw new Error('Workout combinations only available in local mode');
+  }
+
+  async precomputeWorkoutCombinations(): Promise<{ success: boolean; combinations_count: number }> {
+    throw new Error('Workout combinations only available in local mode');
+  }
+
+  async getWorkoutCombinationsStatus(): Promise<{ ftp: number; count: number }> {
+    return { ftp: 0, count: 0 };
   }
 }

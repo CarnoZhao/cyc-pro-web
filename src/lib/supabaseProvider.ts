@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import type { ActivityDBRecord, PlannedWorkout, WellnessDBRecord, SyncState, DailyContext, FtpRecord } from '../types/intervals';
 import type { AiReport } from './db';
-import type { DbProvider } from './dbProvider';
+import type { DbProvider, WorkoutCombination } from './dbProvider';
 
 const LIST_COLUMNS = [
   'id', 'start_date_local', 'type', 'name', 'source', 'trainer',
@@ -245,5 +245,18 @@ export class SupabaseProvider implements DbProvider {
     const { data, error } = await supabase.from('ftp').select('*');
     if (error) throw error;
     return (data ?? []) as FtpRecord[];
+  }
+
+  // Workout combinations (not supported in cloud mode)
+  async getWorkoutCombinations(): Promise<WorkoutCombination[]> {
+    throw new Error('Workout combinations only available in local mode');
+  }
+
+  async precomputeWorkoutCombinations(): Promise<{ success: boolean; combinations_count: number }> {
+    throw new Error('Workout combinations only available in local mode');
+  }
+
+  async getWorkoutCombinationsStatus(): Promise<{ ftp: number; count: number }> {
+    return { ftp: 0, count: 0 };
   }
 }

@@ -2,6 +2,20 @@ import type { ActivityDBRecord, PlannedWorkout, WellnessDBRecord, SyncState, Dai
 import type { AiReport } from './db';
 import { SupabaseProvider } from './supabaseProvider';
 
+export interface WorkoutCombination {
+  id: number;
+  ftp: number;
+  work_power: number;
+  work_duration: number;
+  num_repeats: number;
+  recovery_duration: number;
+  total_duration: number;
+  warmup_duration: number;
+  cooldown_duration: number;
+  estimated_tss: number;
+  intensity_factor: number;
+}
+
 export type StorageMode = 'cloud' | 'local';
 
 const STORAGE_MODE_KEY = 'db_storage_mode';
@@ -49,6 +63,10 @@ export interface DbProvider {
   getAllDailyContextsFull(): Promise<DailyContext[]>;
   getAllSyncStates(): Promise<SyncState[]>;
   getAllFtp(): Promise<FtpRecord[]>;
+  // Workout combinations (precomputed)
+  getWorkoutCombinations(ftp: number, tssMin: number, tssMax: number, powerMin?: number, powerMax?: number): Promise<WorkoutCombination[]>;
+  precomputeWorkoutCombinations(ftp: number): Promise<{ success: boolean; combinations_count: number }>;
+  getWorkoutCombinationsStatus(ftp: number): Promise<{ ftp: number; count: number }>;
 }
 
 // HTTP provider — calls the Node.js + SQLite backend
@@ -231,6 +249,25 @@ class HttpProvider implements DbProvider {
 
   async getAllFtp(): Promise<FtpRecord[]> {
     return this.get('/db/ftp/all');
+  }
+
+  // Workout combinations
+  async getWorkoutCombinations(ftp: number, tssMin: number, tssMax: number, powerMin?: number, powerMax?: number): Promise<WorkoutCombination[]> {
+    return this.get('/db/workout-combinations', {
+      ftp: String(ftp),
+      tssMin: String(tssMin),
+      tssMax: String(tssMax),
+      ...(powerMin ? { powerMin: String(powerMin) } : {}),
+      ...(powerMax ? { powerMax: String(powerMax) } : {}),
+    });
+  }
+
+  async precomputeWorkoutCombinations(ftp: number): Promise<{ success: boolean; combinations_count: number }> {
+    return this.post('/db/workout-combinations/precompute', { ftp });
+  }
+
+  async getWorkoutCombinationsStatus(ftp: number): Promise<{ ftp: number; count: number }> {
+    return this.get('/db/workout-combinations/status', { ftp: String(ftp) });
   }
 }
 

@@ -1,4 +1,5 @@
 import type { ActivityDBRecord } from '../types/intervals';
+import type { WorkoutCombination } from './dbProvider';
 
 /**
  * 强度课配置
@@ -321,8 +322,98 @@ function getOptimalIntervalParams(intervalPower: number, ftp: number): {
 /**
  * 智能强度课生成
  * 根据目标功率自动调整间歇时长、恢复时长和组数
+ * 优先从预计算的组合中查询
  */
-export function buildSmartIntensityWorkout(config: SmartIntensityConfig): WorkoutBuildResult {
+export async function buildSmartIntensityWorkout(config: SmartIntensityConfig): Promise<WorkoutBuildResult> {
+  const {
+    targetPower,
+    targetTssMin,
+    targetTssMax = targetTssMin + 10,
+    ftp,
+  } = config;
+
+  // 尝试从预计算缓存中查询
+  try {
+    const { getDbProvider, getStorageMode } = await import('./dbProvider');
+    if (getStorageMode() === 'local') {
+      const provider = getDbProvider();
+
+      // 检查是否已预计算
+      const status = await provider.getWorkoutCombinationsStatus(ftp);
+      if (status.count > 0) {
+        // 从缓存中查询最接近目标TSS的组合
+        const combinations = await provider.getWorkoutCombinations(
+          ftp,
+          targetTssMin,
+          targetTssMax,
+          targetPower - Math.round(ftp * 0.02), // 允许功率有±2%FTP的偏差
+          targetPower + Math.round(ftp * 0.02)
+        );
+
+        if (combinations.length > 0) {
+          // 选择TSS最接近目标中值的组合
+          const targetTssMid = (targetTssMin + targetTssMax) / 2;
+          const best = combinations.reduce((prev, curr) =>
+            Math.abs(curr.estimated_tss - targetTssMid) < Math.abs(prev.estimated_tss - targetTssMid)
+              ? curr
+              : prev
+          );
+
+          return buildWorkoutFromCombination(best, ftp);
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('从缓存查询workout组合失败，使用计算模式:', e);
+  }
+
+  // 回退到计算模式
+  return buildSmartIntensityWorkoutCalculated(config);
+}
+
+/**
+ * 从预计算组合构建workout
+ */
+export function buildWorkoutFromCombination(
+  combo: WorkoutCombination,
+  ftp: number
+): WorkoutBuildResult {
+  const recoveryPower = Math.round(ftp * 0.55);
+  const warmupLow = Math.round(ftp * 0.55);
+  const warmupHigh = Math.round(ftp * 0.75);
+
+  const lines: string[] = [];
+
+  // 热身
+  lines.push(`-${formatDuration(combo.warmup_duration)} ramp ${warmupLow}-${warmupHigh}w`);
+  lines.push('');
+
+  // 主课
+  lines.push(`${combo.num_repeats}x`);
+  lines.push(`-${formatDuration(combo.work_duration)} ${combo.work_power}w`);
+  lines.push(`-${formatDuration(combo.recovery_duration)} ${recoveryPower}w`);
+  lines.push('');
+
+  // 冷身
+  lines.push(`-${formatDuration(combo.cooldown_duration)} ramp ${warmupHigh}-${warmupLow}w`);
+
+  const intervalMin = Math.floor(combo.work_duration / 60);
+  const name = `${combo.num_repeats}x${intervalMin}min@${combo.work_power}W`;
+
+  return {
+    name,
+    description: lines.join('\n'),
+    moving_time: combo.total_duration,
+    estimated_tss: combo.estimated_tss,
+    numRepeats: combo.num_repeats,
+    intervalDuration: combo.work_duration,
+  };
+}
+
+/**
+ * 计算模式生成智能强度课（回退方案）
+ */
+function buildSmartIntensityWorkoutCalculated(config: SmartIntensityConfig): WorkoutBuildResult {
   const {
     targetPower,
     targetTssMin,

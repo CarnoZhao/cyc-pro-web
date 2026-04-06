@@ -126,6 +126,20 @@ db.exec(`
     monday TEXT PRIMARY KEY,
     phase TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS workout_combinations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ftp INTEGER NOT NULL,
+    work_power INTEGER NOT NULL,
+    work_duration INTEGER NOT NULL,
+    num_repeats INTEGER NOT NULL,
+    recovery_duration INTEGER NOT NULL,
+    total_duration INTEGER NOT NULL,
+    warmup_duration INTEGER NOT NULL,
+    cooldown_duration INTEGER NOT NULL,
+    estimated_tss INTEGER NOT NULL,
+    intensity_factor REAL NOT NULL
+  );
 `);
 
 // Migration: add external_id column to workouts if not exists

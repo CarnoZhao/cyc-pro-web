@@ -240,10 +240,10 @@ export function buildIntensityWorkout(config: IntensityWorkoutConfig): WorkoutBu
 /**
  * 根据间歇功率强度自动确定最佳间歇时长和恢复时长
  *
- * 训练科学原则：
- * - 高功率（>110% FTP，VO2max）：间歇短（2-4min），恢复长（间歇时长的1-1.5倍）
- * - 阈值功率（95-110% FTP）：间歇中等（4-8min），恢复中等（间歇时长的0.5-1倍）
- * - Sweet Spot（88-95% FTP）：间歇较长（8-15min），恢复短（间歇时长的0.25-0.5倍）
+ * 基于实际训练案例（FTP=260w）：
+ * - 阈值 (IF ~1.02)：2x20min@265w，恢复约5min (0.25x)
+ * - 高阈值 (IF ~1.04)：3x13.5min@270w，恢复约6.75min (0.5x)
+ * - VO2max (IF ~1.19)：4x5min@310w，恢复约5min (1x)
  *
  * @param intervalPower 间歇功率 (W)
  * @param ftp FTP (W)
@@ -257,48 +257,64 @@ function getOptimalIntervalParams(intervalPower: number, ftp: number): {
 } {
   const intensityFactor = intervalPower / ftp;
 
-  // VO2max 区间 (IF > 1.10): 短间歇，长恢复
-  if (intensityFactor > 1.10) {
-    // 间歇时长：2-4min，功率越高越短
+  // VO2max 区间 (IF > 1.12): 短间歇，恢复≈间歇时长
+  if (intensityFactor > 1.12) {
+    // 间歇时长：3-6min
     const intervalDuration = Math.round(
-      240 - (intensityFactor - 1.10) * 100 // 110%→4min, 120%→3min, 130%→2min
+      360 - (intensityFactor - 1.12) * 120 // 112%→6min, 120%→3min
     );
-    // 恢复时长：间歇时长的1.2-1.5倍
-    const recoveryDuration = Math.round(intervalDuration * (1.3 + (intensityFactor - 1.10) * 0.3));
+    // 恢复时长：与间歇时长相等
+    const recoveryDuration = intervalDuration;
     return {
-      intervalDuration: Math.max(90, Math.min(240, intervalDuration)),
-      recoveryDuration: Math.max(120, Math.min(360, recoveryDuration)),
-      maxRepeats: 6,
+      intervalDuration: Math.max(180, Math.min(360, intervalDuration)),
+      recoveryDuration: Math.max(180, Math.min(360, recoveryDuration)),
+      maxRepeats: 5,
       minRepeats: 3,
     };
   }
 
-  // 阈值区间 (IF 0.95-1.10): 中等间歇，中等恢复
-  if (intensityFactor >= 0.95) {
-    // 间歇时长：4-8min
+  // 高阈值区间 (IF 1.04-1.12): 中短间歇，恢复≈间歇时长的一半
+  if (intensityFactor >= 1.04) {
+    // 间歇时长：8-15min
     const intervalDuration = Math.round(
-      480 - (intensityFactor - 0.95) * 160 // 95%→8min, 100%→6min, 110%→4min
+      900 - (intensityFactor - 1.04) * 150 // 104%→15min→13.5min实际, 112%→3min
     );
-    // 恢复时长：间歇时长的0.5-1倍
-    const recoveryDuration = Math.round(intervalDuration * (0.6 + (intensityFactor - 0.95) * 0.5));
+    // 恢复时长：间歇时长的0.5倍
+    const recoveryDuration = Math.round(intervalDuration * 0.5);
     return {
-      intervalDuration: Math.max(240, Math.min(480, intervalDuration)),
-      recoveryDuration: Math.max(120, Math.min(300, recoveryDuration)),
-      maxRepeats: 8,
-      minRepeats: 4,
+      intervalDuration: Math.max(480, Math.min(900, intervalDuration)),
+      recoveryDuration: Math.max(240, Math.min(480, recoveryDuration)),
+      maxRepeats: 4,
+      minRepeats: 2,
     };
   }
 
-  // Sweet Spot 区间 (IF < 0.95): 长间歇，短恢复
+  // 阈值区间 (IF 1.00-1.04): 长间歇，恢复短
+  if (intensityFactor >= 1.00) {
+    // 间歇时长：15-25min
+    const intervalDuration = Math.round(
+      1500 - (intensityFactor - 1.00) * 250 // 100%→25min, 104%→15min
+    );
+    // 恢复时长：间歇时长的0.25倍
+    const recoveryDuration = Math.round(intervalDuration * 0.25);
+    return {
+      intervalDuration: Math.max(900, Math.min(1500, intervalDuration)),
+      recoveryDuration: Math.max(180, Math.min(360, recoveryDuration)),
+      maxRepeats: 3,
+      minRepeats: 2,
+    };
+  }
+
+  // Sweet Spot 区间 (IF < 1.00): 长间歇，短恢复
   const intervalDuration = Math.round(
-    600 + (0.95 - intensityFactor) * 200 // 95%→10min, 88%→14min
+    1800 + (1.00 - intensityFactor) * 300 // 100%→30min, 88%→66min
   );
-  const recoveryDuration = Math.round(intervalDuration * 0.3);
+  const recoveryDuration = Math.round(intervalDuration * 0.2);
   return {
-    intervalDuration: Math.max(480, Math.min(900, intervalDuration)),
-    recoveryDuration: Math.max(60, Math.min(180, recoveryDuration)),
-    maxRepeats: 6,
-    minRepeats: 2,
+    intervalDuration: Math.max(1200, Math.min(2400, intervalDuration)),
+    recoveryDuration: Math.max(60, Math.min(300, recoveryDuration)),
+    maxRepeats: 2,
+    minRepeats: 1,
   };
 }
 

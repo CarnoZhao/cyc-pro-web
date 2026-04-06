@@ -225,7 +225,7 @@ export function buildIntensityWorkout(config: IntensityWorkoutConfig): WorkoutBu
 
   // 生成名称
   const intervalMin = Math.floor(intervalDuration / 60);
-  const name = `强度课【${numRepeats}x${intervalMin}min@${intervalPower}W】`;
+  const name = `${numRepeats}x${intervalMin}min@${intervalPower}W`;
 
   return {
     name,
@@ -238,7 +238,73 @@ export function buildIntensityWorkout(config: IntensityWorkoutConfig): WorkoutBu
 }
 
 /**
+ * 根据间歇功率强度自动确定最佳间歇时长和恢复时长
+ *
+ * 训练科学原则：
+ * - 高功率（>110% FTP，VO2max）：间歇短（2-4min），恢复长（间歇时长的1-1.5倍）
+ * - 阈值功率（95-110% FTP）：间歇中等（4-8min），恢复中等（间歇时长的0.5-1倍）
+ * - Sweet Spot（88-95% FTP）：间歇较长（8-15min），恢复短（间歇时长的0.25-0.5倍）
+ *
+ * @param intervalPower 间歇功率 (W)
+ * @param ftp FTP (W)
+ * @returns 推荐的间歇时长和恢复时长（秒）
+ */
+function getOptimalIntervalParams(intervalPower: number, ftp: number): {
+  intervalDuration: number;
+  recoveryDuration: number;
+  maxRepeats: number;
+  minRepeats: number;
+} {
+  const intensityFactor = intervalPower / ftp;
+
+  // VO2max 区间 (IF > 1.10): 短间歇，长恢复
+  if (intensityFactor > 1.10) {
+    // 间歇时长：2-4min，功率越高越短
+    const intervalDuration = Math.round(
+      240 - (intensityFactor - 1.10) * 100 // 110%→4min, 120%→3min, 130%→2min
+    );
+    // 恢复时长：间歇时长的1.2-1.5倍
+    const recoveryDuration = Math.round(intervalDuration * (1.3 + (intensityFactor - 1.10) * 0.3));
+    return {
+      intervalDuration: Math.max(90, Math.min(240, intervalDuration)),
+      recoveryDuration: Math.max(120, Math.min(360, recoveryDuration)),
+      maxRepeats: 6,
+      minRepeats: 3,
+    };
+  }
+
+  // 阈值区间 (IF 0.95-1.10): 中等间歇，中等恢复
+  if (intensityFactor >= 0.95) {
+    // 间歇时长：4-8min
+    const intervalDuration = Math.round(
+      480 - (intensityFactor - 0.95) * 160 // 95%→8min, 100%→6min, 110%→4min
+    );
+    // 恢复时长：间歇时长的0.5-1倍
+    const recoveryDuration = Math.round(intervalDuration * (0.6 + (intensityFactor - 0.95) * 0.5));
+    return {
+      intervalDuration: Math.max(240, Math.min(480, intervalDuration)),
+      recoveryDuration: Math.max(120, Math.min(300, recoveryDuration)),
+      maxRepeats: 8,
+      minRepeats: 4,
+    };
+  }
+
+  // Sweet Spot 区间 (IF < 0.95): 长间歇，短恢复
+  const intervalDuration = Math.round(
+    600 + (0.95 - intensityFactor) * 200 // 95%→10min, 88%→14min
+  );
+  const recoveryDuration = Math.round(intervalDuration * 0.3);
+  return {
+    intervalDuration: Math.max(480, Math.min(900, intervalDuration)),
+    recoveryDuration: Math.max(60, Math.min(180, recoveryDuration)),
+    maxRepeats: 6,
+    minRepeats: 2,
+  };
+}
+
+/**
  * 智能强度课生成
+ * 根据目标功率自动调整间歇时长、恢复时长和组数
  */
 export function buildSmartIntensityWorkout(config: SmartIntensityConfig): WorkoutBuildResult {
   const {
@@ -250,48 +316,54 @@ export function buildSmartIntensityWorkout(config: SmartIntensityConfig): Workou
   } = config;
 
   // 固定参数
-  const warmupDuration = 300;
-  const cooldownDuration = 300;
-  const recoveryDuration = 180;
-  const recoveryPower = Math.round(ftp * 0.55);
+  const warmupDuration = 300;  // 5min 热身
+  const cooldownDuration = 300; // 5min 冷身
+  const recoveryPower = Math.round(ftp * 0.55); // Z1 恢复功率
 
   const mainDuration = totalDuration - warmupDuration - cooldownDuration;
 
-  // 从TSS目标计算需要的IF
-  const targetIF = Math.sqrt((targetTssMin + targetTssMax) / 2 / 100);
+  // 根据目标功率获取最佳间歇参数
+  const optimalParams = getOptimalIntervalParams(targetPower, ftp);
+  const { intervalDuration, recoveryDuration, maxRepeats, minRepeats } = optimalParams;
 
-  // 计算间歇占比
-  const intervalRatio = Math.max(0.3, Math.min(0.8,
-    (targetIF * ftp - recoveryPower) / (targetPower - recoveryPower)
-  ));
+  // 计算一个周期的时长
+  const cycleDuration = intervalDuration + recoveryDuration;
 
-  const intervalTotalDuration = Math.round(mainDuration * intervalRatio);
+  // 根据目标TSS范围计算合适的组数
+  // 先计算单组的近似TSS贡献
+  const singleCycleSegments = [
+    { power: targetPower, duration: intervalDuration },
+    { power: recoveryPower, duration: recoveryDuration },
+  ];
+  const singleCycleNP = calculateNormalizedPower(singleCycleSegments);
+  const singleCycleHours = cycleDuration / 3600;
+  const singleCycleIF = singleCycleNP / ftp;
+  const singleCycleTSS = Math.round(singleCycleIF * singleCycleIF * singleCycleHours * 100);
 
-  // 尝试不同的每组间歇时长
-  let bestNumRepeats = 5;
-  let bestIntervalDuration = 240;
-  let bestError = Infinity;
+  // 计算总训练的近似TSS（包含热身冷身）
+  const warmupCooldownSegments = [
+    ...generateRampSegments(Math.round(ftp * 0.55), Math.round(ftp * 0.75), warmupDuration),
+    ...generateRampSegments(Math.round(ftp * 0.75), Math.round(ftp * 0.55), cooldownDuration),
+  ];
+  const wcTSS = calculateTSS(warmupCooldownSegments, ftp);
 
-  for (let tryIntervalDuration = 60; tryIntervalDuration <= 600; tryIntervalDuration += 60) {
-    const cycleDuration = tryIntervalDuration + recoveryDuration;
-    const numRepeats = Math.round(mainDuration / cycleDuration);
+  // 目标主课TSS = 总目标TSS - 热身冷身TSS
+  const targetMainTSS = (targetTssMin + targetTssMax) / 2 - wcTSS;
 
-    if (numRepeats < 3 || numRepeats > 12) continue;
+  // 计算需要的组数
+  let numRepeats = Math.round(targetMainTSS / singleCycleTSS);
+  numRepeats = Math.max(minRepeats, Math.min(maxRepeats, numRepeats));
 
-    const actualIntervalTotal = numRepeats * tryIntervalDuration;
-    const error = Math.abs(actualIntervalTotal - intervalTotalDuration);
-
-    if (error < bestError) {
-      bestError = error;
-      bestNumRepeats = numRepeats;
-      bestIntervalDuration = tryIntervalDuration;
-    }
+  // 确保总时长不超过限制
+  const actualMainDuration = numRepeats * cycleDuration;
+  if (actualMainDuration > mainDuration) {
+    numRepeats = Math.max(minRepeats, Math.floor(mainDuration / cycleDuration));
   }
 
   const workoutConfig: IntensityWorkoutConfig = {
     intervalPower: targetPower,
-    numRepeats: bestNumRepeats,
-    intervalDuration: bestIntervalDuration,
+    numRepeats,
+    intervalDuration,
     recoveryPower,
     recoveryDuration,
     warmupDuration,
@@ -367,7 +439,7 @@ export function buildZ2RecoveryWorkout(ftp: number = 260, numRepeats: number = 4
 
   // 生成名称
   const totalMin = Math.floor(totalDuration / 60);
-  const name = `恢复课【Z2 Recovery ${totalMin}min】`;
+  const name = `Z2 Recovery ${totalMin}min`;
 
   return {
     name,
@@ -472,7 +544,7 @@ export function buildLSDWorkout(config: LSDWorkoutConfig): WorkoutBuildResult {
     : `${minutes}min`;
 
   return {
-    name: `LSD【Endurance ${durationLabel}】`,
+    name: `Endurance ${durationLabel}`,
     description: lines.join('\n'),
     moving_time: totalDuration,
     estimated_tss: tss,
